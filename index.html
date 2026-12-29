@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Kcal Tracker</title>
+<meta name="theme-color" content="#3f6650">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Kcal Tracker">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="row">
+    <button id="prev" class="ic" aria-label="Vorige dag">‹</button>
+    <h1 id="day">Vandaag</h1>
+    <button id="next" class="ic" aria-label="Volgende dag">›</button>
+    <button id="settings" class="ic" aria-label="Instellingen"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/></svg></button>
+  </div>
+  <div class="hero">
+    <p class="side"><b id="eaten">0</b>gegeten</p>
+    <div class="ring" id="ringWrap" role="img"><svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="88"/><circle id="ring" cx="100" cy="100" r="88" pathLength="100" stroke-dasharray="0 100" transform="rotate(-90 100 100)"/></svg><p><b id="left">0</b><span id="leftLabel">kcal over</span></p></div>
+    <p class="side"><b id="goal">0</b>dagdoel</p>
+  </div>
+  <div id="macros"></div>
+</header>
+<main>
+  <div id="log"></div>
+  <section class="card"><div class="row"><h3>Water</h3><span id="wsum" class="kc"></span></div><div id="water"></div></section>
+  <section class="card"><h3>Deze week</h3><div id="week"></div></section>
+</main>
+<nav>
+  <button id="scan" class="pri"><svg viewBox="0 0 30 20" width="30" height="20" fill="currentColor" aria-hidden="true"><path d="M0 0h3v20H0zM5 0h1.5v20H5zM9 0h4v20H9zM15 0h1.5v20H15zM19 0h3v20h-3zM24 0h1.5v20H24zM27.500 0H30v20h-2.500z"/></svg>Scan barcode</button>
+  <button id="search">Producten</button>
+</nav>
+<dialog id="dlg" aria-labelledby="dlgTitle"><div class="row"><h2 id="dlgTitle"></h2><button id="close" class="ic" aria-label="Sluiten">×</button></div><div id="body"></div></dialog>
+<div id="toast" role="status"></div>
+<script src="vendor/zxing-reader.js"></script>
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
