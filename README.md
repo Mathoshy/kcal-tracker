@@ -10,3 +10,9 @@ Calorieëntracker voor op je telefoon: scan een barcode, kies de hoeveelheid en 
 Basisproducten in `foods.js`: [USDA FoodData Central](https://fdc.nal.usda.gov), SR Legacy (CC0). MET-waarden van activiteiten: [2024 Adult Compendium of Physical Activities](https://pacompendium.com).
 
 Productgegevens: [Open Food Facts](https://world.openfoodfacts.org), onder de Open Database License. Barcodes lezen: [zxing-wasm](https://github.com/Sec-ant/zxing-wasm) (MIT). Lettertype: Figtree (OFL).
+
+## Merkproducten en leren
+
+De app bevat ruim 72.000 merkproducten uit [Open Food Facts](https://world.openfoodfacts.org) (`data/producten.txt`). Dat bestand valt onder de [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/), zie `data/README.md`.
+
+Suggesties, gebruikelijke hoeveelheden en de volgorde bij zoeken worden op het toestel berekend uit het eigen dagboek (`habits`, `combo` en `mealByTime` in `core.js`). Er gaat niets naar een server.

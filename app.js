@@ -130,9 +130,9 @@ $('next').onclick = () => { day = addDays(day, 1); draw(); };
 const mealNow = () => { const u = new Date().getHours(); return u >= 5 && u < 11 ? MEALS[0] : u >= 11 && u < 15 ? MEALS[1] : u >= 17 && u < 21 ? MEALS[2] : MEALS[3]; };
 const makeEntry = (prod, a, meal, old) => ({ id: old?.id ?? uid(), at: old?.at ?? Date.now(), name: prod.name, unit: prod.unit, amount: a, meal, prod: clean(prod), ...portion(prod, a) });
 function amountForm(prod, entry) {
-  const known = data.products[prod.code] || {}, start = entry?.amount ?? known.last ?? prod.serving ?? (prod.per === 1 ? 1 : 100), meals = prod.per === 1;
+  const known = data.products[prod.code] || {}, start = entry?.amount ?? habits(data.log, pickMeal ?? mealByTime(data.log, new Date()) ?? mealNow(), scanDay).get(prod.code)?.amount ?? known.last ?? prod.serving ?? (prod.per === 1 ? 1 : 100), meals = prod.per === 1;
   const amt = numField(meals ? 'Hoeveel porties?' : `Hoeveel ${prod.unit === 'ml' ? 'milliliter' : 'gram'}?`, 'amt', start), inp = amt.querySelector('input');
-  const meal = h('select', { id: 'meal' }, ...MEALS.map(m => h('option', { value: m }, m))); meal.value = entry?.meal ?? pickMeal ?? mealNow();
+  const meal = h('select', { id: 'meal' }, ...MEALS.map(m => h('option', { value: m }, m))); meal.value = entry?.meal ?? pickMeal ?? mealByTime(data.log, new Date()) ?? mealNow();
   const res = h('div', { className: 'res', role: 'status' });
   const upd = () => {
     const a = num(inp.value), x = portion(prod, a || 0);
@@ -157,7 +157,7 @@ function amountForm(prod, entry) {
       const d = day, l = data.log[d], i = l.findIndex(x => x.id === entry.id); l.splice(i, 1); const to = back; save(); if (to) pick(to, 'toegevoegd'); else shut();
       toast('Verwijderd', 'Terugzetten', () => { (data.log[d] ||= []).splice(i, 0, entry); save(); });
     }) : meals ? null : btn('Waarden aanpassen', () => productForm(prod))].filter(Boolean)),
-    prod.src === 'basis' ? h('p', { className: 'note' }, 'Gemiddelde waarden uit USDA FoodData Central. Voor een merkproduct is de barcode nauwkeuriger.') : prod.src === 'off' ? h('p', { className: 'note' }, 'Gegevens: Open Food Facts, ingevuld door vrijwilligers. Vergelijk bij twijfel met het etiket.') : null);
+    prod.src === 'basis' ? h('p', { className: 'note' }, 'Gemiddelde waarden uit USDA FoodData Central. Voor een merkproduct is de barcode nauwkeuriger.') : prod.src === 'off' ? h('p', { className: 'note' }, 'Gegevens: ', link(/^\d+$/.test(prod.code) ? `https://nl.openfoodfacts.org/product/${prod.code}` : 'https://nl.openfoodfacts.org', 'Open Food Facts'), ' (', link('https://opendatacommons.org/licenses/odbl/1-0/', 'ODbL'), '), ingevuld door vrijwilligers. Vergelijk bij twijfel met het etiket.') : null);
 }
 let scanDay = day, pickMeal = null;
 
@@ -196,10 +196,12 @@ async function found(code) {
   const live = () => wait.isConnected;
   try {
     const r = await lookup(code); if (!live()) return;
+    const full = !r.missing && r.product.kcal !== null && r.product.name, own = full ? null : await catByCode(code); if (!live()) return; if (own) return amountForm(own);
     if (r.missing) return productForm({ code }, 'Dit product staat nog niet in Open Food Facts.');
     if (r.product.kcal === null || !r.product.name) return productForm(r.product, 'Dit product is gevonden, maar niet compleet. Vul aan wat ontbreekt.');
     amountForm(r.product);
   } catch {
+    const own = live() && await catByCode(code); if (own && live()) return amountForm(own);
     if (live()) open('Opzoeken lukt niet', h('p', {}, 'Controleer je internetverbinding en probeer het opnieuw.'), h('div', { className: 'acts' }, btn('Opnieuw proberen', () => found(code), 'pri'), btn('Zelf invullen', () => productForm({ code }))));
   }
 }
@@ -253,24 +255,49 @@ async function scan() {
   }
 }
 
+// ---------- merkproducten ----------
+// Uittreksel uit Open Food Facts; wordt pas opgehaald als je producten gaat kiezen.
+const CATALOG = 'data/producten.txt?v=20261230', CATCACHE = 'lijst-20261230'; // zelfde naam als D in sw.js
+let cat = null, catBusy = null, catErr = false, brand = null;
+async function getCat() {
+  const c = await caches.open(CATCACHE).catch(() => null), old = await c?.match(CATALOG); if (old) return old.text();
+  const r = await fetch(CATALOG); if (!r.ok) throw Error(r.status); c?.put(CATALOG, r.clone()).catch(() => {}); return r.text();
+}
+const loadCat = () => { catErr = false; return catBusy ||= getCat().then(t => { t = t.trimEnd(); cat = { rows: t.split('\n'), low: plain(t).split('\n') }; if (cat.rows.length !== cat.low.length) cat.low = cat.rows.map(plain); return cat; }).catch(e => { catBusy = null; catErr = true; throw e; }); };
+const catProd = row => { const [code, name, brand, u, kcal, p, c, f, v, s, k, zoek] = row.split('\t'); return { code, src: 'off', name, brand: brand || '', unit: u ? 'ml' : 'g', serving: num(s), pack: num(k), kcal: num(kcal), p: num(p), c: num(c), f: num(f), v: num(v), zoek: zoek || '' }; };
+function catSearch(query, onlyBrand) {
+  const words = plain(query).split(/\s+/).filter(Boolean), out = [], seen = new Set(), b = onlyBrand && plain(onlyBrand);
+  for (let i = 0; i < cat.low.length && out.length < 2000; i++) {
+    const l = cat.low[i]; if (b && !l.includes(b) || !words.every(w => l.includes(w))) continue;
+    const p = catProd(cat.rows[i]); if (b && plain(p.brand) !== b && p.zoek !== b) continue;
+    const score = words.length ? matchScore(p.name, `${p.brand} ${p.zoek}`, query) : 1, key = plain(p.name + p.brand) + Math.round(p.kcal / 5); if (!score || seen.has(key)) continue;
+    seen.add(key); out.push({ ...p, score, rank: i });
+  }
+  return out;
+}
+async function catByCode(code) { try { const c = await loadCat(), i = c.rows.findIndex(r => r.startsWith(code + '\t')); return i < 0 ? null : catProd(c.rows[i]); } catch { return null; } }
+const BRANDS = ['Upfront', 'Albert Heijn', 'Lidl', 'XXL Nutrition', 'Monster Energy', 'Jumbo', 'Holie', 'Tasty Basics', 'PLUS', 'Aldi', 'Picnic', 'Dirk', "G'woon", 'Vomar', 'Hoogvliet', 'Spar', 'Ekoplaza', 'Melkan', 'Campina', 'Quaker', "Lay's", 'Unox', 'Knorr', 'Heinz', 'HAK', 'Dr. Oetker'];
+const link = (href, text) => h('a', { href, target: '_blank', rel: 'noopener' }, text);
+
 // ---------- producten kiezen ----------
-let pickTab = 'recent', sort = 'match';
-const PTABS = [['recent', 'Recent'], ['favoriet', 'Favorieten'], ['toegevoegd', 'Toegevoegd'], ['basis', 'Basis'], ['drank', 'Dranken'], ['sport', 'Supplementen'], ['uit', 'Uit eten'], ['eigen', 'Eigen']];
+let pickTab = 'recent', sort = 'match', habit = new Map();
+const PTABS = [['voor', 'Voor jou'], ['recent', 'Recent'], ['favoriet', 'Favorieten'], ['toegevoegd', 'Toegevoegd'], ['merken', 'Merken'], ['basis', 'Basis'], ['drank', 'Dranken'], ['sport', 'Supplementen'], ['uit', 'Uit eten'], ['eigen', 'Eigen']];
 const FOODMAP = Object.fromEntries(FOODS.map(f => [f.code, f]));
 // Basisproducten volgen de lijst in de app; alleen favoriet en laatste hoeveelheid komen uit de opslag.
 const known = p => FOODMAP[p.code] ? { ...p, ...FOODMAP[p.code] } : p;
 const saved = () => Object.entries(data.products).map(([code, p]) => known({ ...p, code }));
 const recents = l => [...l].sort((a, b) => (b.used || 0) - (a.used || 0));
-const defAmount = p => data.products[p.code]?.last ?? p.serving ?? (p.per === 1 ? 1 : 100);
+const defAmount = p => habit.get(p.code)?.amount ?? data.products[p.code]?.last ?? p.serving ?? (p.per === 1 ? 1 : 100);
 function pick(meal, start) {
-  pickMeal = meal; back = meal; if (start) pickTab = start; else if (!$('dlg').open) pickTab = 'recent';
+  pickMeal = meal; back = meal; const learn = () => { habit = habits(data.log, meal, scanDay); }; learn(); if (start) pickTab = start; else if (!$('dlg').open) { brand = null; pickTab = suggestions(habit).length ? 'voor' : 'recent'; }
+  let limit = 60, timer; loadCat().catch(() => {}).then(() => q.isConnected && show());
   const list = h('div'), sum = h('div', { className: 'card sum' }), tabs = h('div', { className: 'tabs' }), q = h('input', { id: 'q', type: 'search', placeholder: 'Zoek een product', autocomplete: 'off', enterKeyHint: 'search' }); q.setAttribute('aria-label', 'Zoek een product');
   const sc = btn('', scan, 'scanb'); sc.setAttribute('aria-label', 'Scan barcode'); sc.append($('scan').querySelector('svg').cloneNode(true));
   const order = h('select', { id: 'sort' }, ...[['match', 'Beste resultaat'], ['naam', 'Naam'], ['weinig', 'Minste kcal'], ['eiwit', 'Meeste eiwit']].map(([v, t]) => h('option', { value: v }, t))); order.value = sort; order.setAttribute('aria-label', 'Sorteren');
   const here = () => (data.log[scanDay] || []).filter(e => e.meal === meal);
   const add = (p, a) => {
     const e = makeEntry(p, a, meal), l = data.log[scanDay] ||= []; l.push(e);
-    data.products[p.code] = { ...data.products[p.code], ...clean(p), last: a, used: Date.now() }; save(); head();
+    data.products[p.code] = { ...data.products[p.code], ...clean(p), last: a, used: Date.now() }; save(); learn(); head(); if (pickTab === 'voor' && !q.value.trim()) show();
     toast(`${p.name} toegevoegd`, 'Ongedaan', () => { data.log[scanDay] = data.log[scanDay].filter(x => x.id !== e.id); save(); if (q.isConnected) show(); });
   };
   const row = p => {
@@ -279,20 +306,35 @@ function pick(meal, start) {
   };
   const mealRow = m => { const t = total(m.items.map(i => portion(i.prod, i.amount))), plus = btn('+', () => { const es = m.items.map(i => makeEntry(i.prod, i.amount, meal)); (data.log[scanDay] ||= []).push(...es); save(); head(); toast(`${m.name} toegevoegd`, 'Ongedaan', () => { const ids = es.map(e => e.id); data.log[scanDay] = data.log[scanDay].filter(x => !ids.includes(x.id)); save(); if (q.isConnected) show(); }); }, 'add'); plus.setAttribute('aria-label', `${m.name} toevoegen`);
     return h('div', { className: 'card food' }, h('div', { className: 'item' }, h('span', {}, h('b', {}, m.name), h('small', {}, `Maaltijd · ${m.items.length} producten · ${fmt(t.kcal)} kcal`), dots(t))), btn('Wis', () => { const old = data.meals; data.meals = old.filter(x => x !== m); save(); show(); toast('Maaltijd gewist', 'Terugzetten', () => { data.meals = old; save(); if (q.isConnected) show(); }); }, 'txt'), plus); };
-  const sorted = (l, s) => sort === 'naam' ? [...l].sort((a, b) => a.name.localeCompare(b.name, 'nl')) : sort === 'weinig' ? [...l].sort((a, b) => a.kcal - b.kcal) : sort === 'eiwit' ? [...l].sort((a, b) => (b.p || 0) / (b.per || 100) * (b.per === 1 ? .003 : 1) - (a.p || 0) / (a.per || 100) * (a.per === 1 ? .003 : 1)) : s ? [...l].sort((a, b) => b.score - a.score || (b.used || 0) - (a.used || 0)) : l;
+  const sorted = (l, s) => sort === 'naam' ? [...l].sort((a, b) => a.name.localeCompare(b.name, 'nl')) : sort === 'weinig' ? [...l].sort((a, b) => a.kcal - b.kcal) : sort === 'eiwit' ? [...l].sort((a, b) => (b.p || 0) / (b.per || 100) * (b.per === 1 ? .003 : 1) - (a.p || 0) / (a.per || 100) * (a.per === 1 ? .003 : 1)) : s ? [...l].sort((a, b) => b.score - a.score || (a.rank ?? -1) - (b.rank ?? -1) || (b.used || 0) - (a.used || 0)) : l;
   const head = () => {
     const t = total(data.log[scanDay] || []), g = data.goals.kcal, bar = (v, m, c) => { const i = h('i'); i.style.width = Math.min(100, v / m * 100) + '%'; return h('div', { className: 'bar ' + c }, i); };
     sum.replaceChildren(h('div', { className: 'row' }, h('b', { style: 'flex:1' }, dayName(scanDay)), h('span', {}, `${fmt(t.kcal)} / ${fmt(g)} kcal`)), bar(t.kcal, g, 'b-k'), h('div', { className: 'three' }, ...[['c', 'Koolh.'], ['p', 'Eiwit'], ['f', 'Vet']].map(([k, n]) => h('div', {}, n, bar(t[k], macroGoal(k), 'b-' + k), `${fmt(t[k])} / ${fmt(macroGoal(k))} g`))));
     tabs.querySelector('[data-t=toegevoegd]')?.replaceChildren(`Toegevoegd${here().length ? ` (${here().length})` : ''}`);
   };
   const show = () => {
-    const s = q.value.trim(), stored = saved(), empty = t => h('p', { className: 'empty' }, t); order.hidden = !s && ['toegevoegd', 'eigen'].includes(pickTab);
-    for (const b of tabs.children) { const on = !s && b.dataset.t === pickTab; b.setAttribute('aria-pressed', on); if (on) tabs.scrollLeft = b.offsetLeft - tabs.offsetLeft - (tabs.clientWidth - b.offsetWidth) / 2; }
+    learn();
+    const s = q.value.trim(), inBrand = pickTab === 'merken' && brand; q.placeholder = inBrand ? `Zoek bij ${brand}` : 'Zoek een product of merk';
+    const stored = saved(), empty = t => h('p', { className: 'empty' }, t); order.hidden = !s && ['toegevoegd', 'eigen', 'voor'].includes(pickTab) || pickTab === 'merken' && !brand && !s;
+    for (const b of tabs.children) { const on = (!s || inBrand) && b.dataset.t === pickTab; b.setAttribute('aria-pressed', on); if (on) tabs.scrollLeft = b.offsetLeft - tabs.offsetLeft - (tabs.clientWidth - b.offsetWidth) / 2; }
     let l = [], none = '', extra = [];
-    if (s) {
+    const chips = () => h('div', { className: 'chips brands' }, ...(brand ? [brand, 'Ander merk'] : BRANDS).map(b => { const x = btn(b, () => { brand = brand ? null : b; q.value = ''; limit = 60; show(); }); x.setAttribute('aria-pressed', brand === b); return x; }));
+    const waiting = () => catErr ? h('div', {}, empty('Merkproducten laden lukt niet. Controleer je internet.'), btn('Opnieuw proberen', () => { loadCat().catch(() => {}).then(() => q.isConnected && show()); show(); })) : empty('Merkproducten laden…');
+    if (pickTab === 'merken' && (inBrand || !s)) {
+      extra = [chips()]; if (!cat) extra.push(waiting()); else if (brand) l = catSearch(s, brand); else extra.push(empty(`Kies een merk, of zoek hierboven op naam. Er staan ${fmt(cat.rows.length)} producten in.`));
+      if (cat && brand && !l.length) extra.push(empty(`Niets gevonden bij ${brand}.`));
+    } else if (s) {
       const seen = new Set(), all = [...stored, ...FOODS, ...[...(data.recipes || []), ...RECIPES].map(recProd)].filter(p => !seen.has(p.code) && seen.add(p.code));
-      l = all.map(p => ({ ...p, score: matchScore(p.name, `${p.brand || ''} ${p.zoek || ''}`, s) })).filter(p => p.score);
-      extra = (data.meals || []).filter(m => matchScore(m.name, '', s)).map(mealRow); none = `Niets gevonden voor ‘${s}’. Een merkproduct vind je met de barcode, of vul het zelf in.`;
+      l = all.map(p => ({ ...p, score: matchScore(p.name, `${p.brand || ''} ${p.zoek || ''}`, s) })).filter(p => p.score).map(p => ({ ...p, score: p.score + (habit.get(p.code)?.score ? 1 + Math.min(2, habit.get(p.code).score) : p.src === 'basis' ? 1.5 : p.used ? 1 : .5) }));
+      if (s.length > 1 && cat) { const have = new Set(l.map(p => p.code)); l = l.concat(catSearch(s).filter(p => !have.has(p.code))); }
+      extra = (data.meals || []).filter(m => matchScore(m.name, '', s)).map(mealRow); if (!cat) extra.push(waiting()); none = `Niets gevonden voor ‘${s}’. Scan de barcode of vul het product zelf in.`;
+    } else if (pickTab === 'voor') {
+      l = suggestions(habit).slice(0, 25).map(x => known({ ...x.prod, ...data.products[x.code], code: x.code })); const c = combo(data.log, meal, scanDay);
+      if (c && !c.codes.some(k => habit.get(k)?.here) && !(data.meals || []).some(m => m.items.length === c.codes.length && m.items.every(i => c.codes.includes(i.prod.code)))) {
+        const es = c.codes.map(k => { const x = habit.get(k); return makeEntry(x.prod, x.amount, meal); });
+        extra = [h('div', { className: 'card combo' }, h('b', {}, 'Dit eet je vaak samen'), h('p', {}, es.map(e => `${e.name} (${amountText(e.prod, e.amount)})`).join(', ')), h('small', {}, `${fmt(total(es).kcal)} kcal, ${c.n} keer in de afgelopen twee maanden`), h('div', { className: 'acts' }, btn('Alles toevoegen', () => { (data.log[scanDay] ||= []).push(...es); for (const e of es) data.products[e.prod.code] = { ...clean(e.prod), ...data.products[e.prod.code], last: e.amount, used: Date.now() }; save(); learn(); show(); toast(`${es.length} producten toegevoegd`, 'Ongedaan', () => { const ids = es.map(e => e.id); data.log[scanDay] = data.log[scanDay].filter(x => !ids.includes(x.id)); save(); learn(); if (q.isConnected) show(); }); }, 'pri'), btn('Bewaar als maaltijd', () => saveMeal(meal, es))))];
+      }
+      none = `Hier verschijnen vanzelf de producten die je vaker bij ${meal.toLowerCase()} eet, met je gebruikelijke hoeveelheid. Dat begint als je iets op twee dagen hebt toegevoegd.`;
     } else if (pickTab === 'recent') { l = recents(stored.filter(p => p.last)).slice(0, 40); none = 'Wat je toevoegt, vind je hier de volgende keer terug.'; }
     else if (pickTab === 'favoriet') { l = recents(stored.filter(p => p.fav)); none = 'Tik op de ster bij een product om er een favoriet van te maken.'; }
     else if (pickTab === 'toegevoegd') { const es = here(); list.replaceChildren(...(es.length ? [h('div', { className: 'card' }, ...es.map(entryRow)), btn('Bewaar als maaltijd', () => saveMeal(meal, es))] : [empty(`Je hebt nog niets toegevoegd aan ${meal.toLowerCase()}.`)])); return head(); }
@@ -300,13 +342,13 @@ function pick(meal, start) {
       l = recents(stored.filter(p => p.src === 'eigen')).concat((data.recipes || []).map(recProd)); const tile = (t, sub, fn) => h('button', { type: 'button', className: 'tile', onclick: fn }, h('b', {}, t), h('small', {}, sub));
       extra = [h('div', { className: 'tiles' }, tile('Product maken', 'Van het etiket', () => productForm({})), tile('Recept maken', 'Met ingrediënten', () => { recipeForm({ meal }); }), tile('Maaltijd maken', `Uit je ${meal.toLowerCase()}`, () => { const es = here(); es.length ? saveMeal(meal, es) : toast(`Voeg eerst producten toe aan ${meal.toLowerCase()}. Daarna kun je ze samen bewaren.`); })), ...(data.meals || []).map(mealRow)];
     } else l = FOODS.filter(f => f.cat === pickTab);
-    list.replaceChildren(...extra, ...sorted(l, s).slice(0, 80).map(row));
+    const all = sorted(l, s); list.replaceChildren(...extra, ...all.slice(0, limit).map(row), ...(all.length > limit ? [btn('Meer tonen', () => { limit += 60; show(); }, 'wide more')] : []));
     if (!l.length && !extra.length) list.append(empty(none));
     if (s) list.append(h('div', { className: 'acts' }, btn('Scan barcode', scan, 'pri'), btn('Zelf invullen', () => productForm({ name: s }))));
     head();
   };
-  tabs.append(...PTABS.map(([k, t]) => { const b = btn(t, () => { pickTab = k; q.value = ''; show(); }); b.dataset.t = k; return b; }));
-  q.oninput = show; order.onchange = () => { sort = order.value; show(); };
+  tabs.append(...PTABS.map(([k, t]) => { const b = btn(t, () => { pickTab = k; q.value = ''; limit = 60; show(); }); b.dataset.t = k; return b; }));
+  q.oninput = () => { clearTimeout(timer); timer = setTimeout(() => { limit = 60; if (q.isConnected) show(); }, 120); }; order.onchange = () => { sort = order.value; show(); };
   open(meal, h('div', { className: 'row find' }, q, sc), sum, tabs, order, list, h('div', { className: 'foot' }, btn('Klaar', () => { tab = 'dagboek'; day = scanDay; shut(); draw(); }, 'pri wide'))); show();
 }
 function saveMeal(meal, es) {
@@ -536,7 +578,7 @@ $('settings').onclick = () => {
       data.goals = { kcal, p: num($('gp').value) || null, c: num($('gc').value) || null, f: num($('gf').value) || null, steps: parseSteps($('gs').value) || 8000, addBurn: $('gb').checked }; save(); shut();
     }, 'pri')),
     h('h3', { style: 'margin-top:28px' }, 'Back-up'), h('p', { className: 'note' }, 'Alles staat alleen op dit apparaat, ook je foto\'s. Verwijder je de app of de browsergegevens, dan is het weg. Een back-up bevat alles, dus bewaar hem op een privéplek. Alleen de gescande barcode gaat naar Open Food Facts.'),
-    btn('Back-up bewaren', backup), h('label', {}, 'Back-up terugzetten', imp));
+    btn('Back-up bewaren', backup), h('label', {}, 'Back-up terugzetten', imp), h('h3', {}, 'Slimmer door gebruik'), h('p', { className: 'note' }, 'De app leert van je dagboek wat je bij welke maaltijd eet en hoeveel. Dat gebeurt alleen op dit apparaat.'), h('h3', {}, 'Bronnen'), h('p', { className: 'note' }, 'Merkproducten bevatten gegevens van ', link('https://nl.openfoodfacts.org', 'Open Food Facts'), ', beschikbaar onder de ', link('https://opendatacommons.org/licenses/odbl/1-0/', 'Open Database License'), '. Basisproducten komen uit ', link('https://fdc.nal.usda.gov', 'USDA FoodData Central'), '.'));
 };
 
 // Na middernacht weer op de juiste dag beginnen.

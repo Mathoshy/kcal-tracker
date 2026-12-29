@@ -69,6 +69,42 @@ function matchScore(name, extra, query) {
   return n.startsWith(words[0]) ? 3 : (' ' + n.replace(/[^a-z0-9]+/g, ' ')).includes(' ' + words[0]) ? 2 : 1;
 }
 
+// ---------- leren van het dagboek, alles op het toestel zelf ----------
+const daysAgo = (key, today) => { const n = k => { const [y, m, d] = k.split('-').map(Number); return Date.UTC(y, m - 1, d) / 864e5; }; return Math.round(n(today) - n(key)); };
+// Per product: hoe vaak (recent telt zwaarder) en hoeveel je er bij deze maaltijd van neemt.
+function habits(log, meal, today) {
+  const now = new Set((log[today] || []).filter(e => e.meal === meal).map(e => e.prod.code)), out = new Map();
+  for (const [day, list] of Object.entries(log)) {
+    const age = daysAgo(day, today); if (age < 0 || age > 180) continue;
+    const w = .5 ** (age / 30), same = age % 7 === 0 ? 1.25 : 1, here = list.filter(e => e.meal === meal), together = age > 0 && here.some(e => now.has(e.prod.code));
+    for (const e of list) {
+      const h = out.get(e.prod.code) || { code: e.prod.code, prod: e.prod, at: -1, score: 0, days: new Set(), amounts: new Map() }; out.set(e.prod.code, h);
+      if (e.meal === meal) { if (age > 0) h.days.add(day); h.score += w * same * (together ? 1.8 : 1); h.amounts.set(e.amount, (h.amounts.get(e.amount) || 0) + w); } else h.score += w * .15;
+      if (e.at > h.at) { h.at = e.at; h.prod = e.prod; }
+    }
+  }
+  for (const h of out.values()) { h.n = h.days.size; h.amount = [...h.amounts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null; h.here = now.has(h.code); }
+  return out;
+}
+const suggestions = map => [...map.values()].filter(h => h.n >= 2 && !h.here).sort((a, b) => b.score - a.score);
+// De grootste groep producten die op minstens drie dagen samen bij deze maaltijd stond.
+function combo(log, meal, today) {
+  const sets = Object.entries(log).filter(([d]) => { const a = daysAgo(d, today); return a > 0 && a <= 60; }).map(([, l]) => new Set(l.filter(e => e.meal === meal).map(e => e.prod.code))).filter(s => s.size > 1);
+  let best = null; const seen = new Set();
+  for (let i = 0; i < sets.length; i++) for (let j = i; j < sets.length; j++) {
+    const c = [...sets[i]].filter(x => sets[j].has(x)).sort(), key = c.join('|'); if (c.length < 2 || seen.has(key)) continue; seen.add(key);
+    const n = sets.filter(s => c.every(x => s.has(x))).length; if (n >= 3 && (!best || n * c.length > best.n * best.codes.length)) best = { codes: c, n };
+  }
+  return best;
+}
+// Welke maaltijd vul je rond dit tijdstip meestal in? Null zolang dat nog niet duidelijk is.
+function mealByTime(log, now) {
+  const min = d => d.getHours() * 60 + d.getMinutes(), t = min(now), c = {}; let sum = 0;
+  for (const [day, list] of Object.entries(log)) for (const e of list) { const d = new Date(e.at); if (dayKey(d) !== day) continue; const x = Math.abs(min(d) - t); if (Math.min(x, 1440 - x) > 75) continue; (c[e.meal] ||= new Set()).add(day); }
+  for (const m in c) { c[m] = c[m].size; sum += c[m]; }
+  const top = Object.entries(c).sort((a, b) => b[1] - a[1])[0]; return top && top[1] >= 3 && top[1] / sum >= .6 ? top[0] : null;
+}
+
 // Extra verbranding boven rust, uit de MET-waarde van een activiteit.
 const burned = (met, minutes, kg) => Math.round((met - 1) * kg * minutes / 60);
 
@@ -97,4 +133,4 @@ function validBackup(d) {
     && opt(d.meals, l => Array.isArray(l) && l.every(m => obj(m) && typeof m.name === 'string' && Array.isArray(m.items) && m.items.every(i => obj(i) && n(i.amount) && obj(i.prod) && typeof i.prod.name === 'string')))
     && opt(d.recipes, l => Array.isArray(l) && l.every(r => obj(r) && typeof r.name === 'string' && n(r.kcal) && Array.isArray(r.ing) && Array.isArray(r.steps)));
 }
-if (typeof module !== 'undefined') module.exports = { num, cleanCode, fromOFF, lookup, portion, total, dayKey, addDays, validBackup, parseSteps, matchScore, burned, exHistory, better, done };
+if (typeof module !== 'undefined') module.exports = { num, cleanCode, fromOFF, lookup, portion, total, dayKey, addDays, validBackup, parseSteps, matchScore, burned, plain, habits, suggestions, combo, mealByTime, exHistory, better, done };
