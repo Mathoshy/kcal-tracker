@@ -1,5 +1,5 @@
 // Rekenwerk en productgegevens, zonder scherm. Ook te gebruiken vanuit Node (zie tests).
-const NUT = ['kcal', 'p', 'c', 'f'];
+const NUT = ['kcal', 'p', 'c', 'f', 'v']; // v = vezels
 const OFF = 'https://world.openfoodfacts.org';
 
 const num = v => {
@@ -31,7 +31,7 @@ function fromOFF(code, p) {
     code, src: 'off', name: p.product_name_nl || p.product_name || p.generic_name || '',
     brand: Array.isArray(p.brands) ? p.brands.join(', ') : p.brands || '',
     unit: ml ? 'ml' : 'g', serving: pos(p.serving_quantity), pack: pos(p.product_quantity),
-    kcal, p: get('proteins'), c: get('carbohydrates'), f: get('fat')
+    kcal, p: get('proteins'), c: get('carbohydrates'), f: get('fat'), v: get('fiber')
   };
 }
 
@@ -61,6 +61,17 @@ function parseSteps(text) {
   return Number.isFinite(n) && n <= 200000 ? n : null;
 }
 
+// Zoeken zonder hoofdletters en accenten; alle woorden moeten voorkomen.
+const plain = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+function matchScore(name, extra, query) {
+  const words = plain(query).split(/\s+/).filter(Boolean), n = plain(name), all = n + ' ' + plain(extra);
+  if (!words.every(w => all.includes(w))) return 0;
+  return n.startsWith(words[0]) ? 3 : (' ' + n.replace(/[^a-z0-9]+/g, ' ')).includes(' ' + words[0]) ? 2 : 1;
+}
+
+// Extra verbranding boven rust, uit de MET-waarde van een activiteit.
+const burned = (met, minutes, kg) => Math.round((met - 1) * kg * minutes / 60);
+
 const exKey = n => String(n).trim().toLowerCase().replace(/\s+/g, ' ');
 const done = ex => ex.sets.filter(s => s.reps > 0);
 const better = (a, b) => !b || (a.kg || 0) > (b.kg || 0) || ((a.kg || 0) === (b.kg || 0) && a.reps > b.reps);
@@ -82,6 +93,8 @@ function validBackup(d) {
     && Object.entries(d.log).every(([k, l]) => day(k) && Array.isArray(l) && l.every(e => obj(e) && typeof e.name === 'string' && n(e.kcal) && obj(e.prod)))
     && opt(d.water, days) && opt(d.steps, days) && opt(d.weight, days)
     && opt(d.workouts, l => Array.isArray(l) && l.every(w => obj(w) && n(w.at) && day(w.day) && Array.isArray(w.ex) && w.ex.every(e => obj(e) && typeof e.name === 'string' && Array.isArray(e.sets) && e.sets.every(s => obj(s) && nn(s.kg) && nn(s.reps)))))
+    && opt(d.activities, x => obj(x) && Object.entries(x).every(([k, l]) => day(k) && Array.isArray(l) && l.every(a => obj(a) && typeof a.name === 'string' && n(a.kcal) && n(a.min))))
+    && opt(d.meals, l => Array.isArray(l) && l.every(m => obj(m) && typeof m.name === 'string' && Array.isArray(m.items) && m.items.every(i => obj(i) && n(i.amount) && obj(i.prod) && typeof i.prod.name === 'string')))
     && opt(d.recipes, l => Array.isArray(l) && l.every(r => obj(r) && typeof r.name === 'string' && n(r.kcal) && Array.isArray(r.ing) && Array.isArray(r.steps)));
 }
-if (typeof module !== 'undefined') module.exports = { num, cleanCode, fromOFF, lookup, portion, total, dayKey, addDays, validBackup, parseSteps, exHistory, better, done };
+if (typeof module !== 'undefined') module.exports = { num, cleanCode, fromOFF, lookup, portion, total, dayKey, addDays, validBackup, parseSteps, matchScore, burned, exHistory, better, done };

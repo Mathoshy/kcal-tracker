@@ -15,8 +15,8 @@ try {
 } catch { broken = true; }
 // Zonder eigen doel: 20% eiwit, 50% koolhydraten en 30% vet van de calorieën.
 const macroGoal = k => data.goals[k] ?? Math.round(data.goals.kcal * { p: .2 / 4, c: .5 / 4, f: .3 / 9 }[k]);
-let day = dayKey(new Date()), stopCam = null, tab = 'dagboek', onShut = null;
-const CORE = ['code', 'src', 'name', 'brand', 'unit', 'per', 'serving', 'pack', 'kcal', 'p', 'c', 'f'];
+let day = dayKey(new Date()), stopCam = null, tab = 'dagboek', onShut = null, back = null; // back: maaltijd waarvan het toevoegscherm open staat
+const CORE = ['code', 'src', 'name', 'brand', 'unit', 'per', 'serving', 'pack', 'label', 'kcal', 'p', 'c', 'f', 'v'];
 const clean = p => Object.fromEntries(CORE.filter(k => p[k] !== undefined).map(k => [k, p[k]]));
 
 function save(redraw = true) {
@@ -46,20 +46,26 @@ function svg(tag, attrs, ...kids) {
   e.append(...kids); return e;
 }
 let tt;
-function toast(text, action, fn) {
-  $('toast').replaceChildren(h('span', {}, text), ...(action ? [btn(action, () => { $('toast').className = ''; fn(); })] : []));
-  const t = $('toast');
-  // Als popover komt de melding ook boven een open venster te staan.
+// Als popover komt de melding boven een open venster; in het venster zelf blijft de knop ook aan te tikken.
+function showToast() {
+  const t = $('toast'), home = $('dlg').open ? $('dlg') : document.body;
+  if (t.parentNode !== home) home.append(t);
   try { t.setAttribute('popover', 'manual'); if (t.matches(':popover-open')) t.hidePopover(); t.showPopover(); } catch {}
-  t.className = 'on'; clearTimeout(tt); tt = setTimeout(() => t.className = '', 6000);
+}
+const hideToast = () => { const t = $('toast'); t.className = ''; try { t.hidePopover(); } catch {} };
+function toast(text, action, fn) {
+  $('toast').replaceChildren(h('span', {}, text), ...(action ? [btn(action, () => { hideToast(); fn(); })] : []));
+  const t = $('toast');
+  showToast(); t.className = 'on'; clearTimeout(tt); tt = setTimeout(hideToast, 5000);
 }
 function open(title, ...kids) {
+  hideToast(); // hoort bij het vorige scherm en zou knoppen bedekken
   stopCam?.(); const f = onShut; onShut = null; f?.(); $('dlgTitle').textContent = title; $('body').replaceChildren(...kids);
   if (!$('dlg').open) $('dlg').showModal();
   $('dlg').scrollTop = 0;
 }
 const shut = () => $('dlg').close();
-$('dlg').addEventListener('close', () => { stopCam?.(); $('body').replaceChildren(); const f = onShut; onShut = null; f?.(); });
+$('dlg').addEventListener('close', () => { back = null; if ($('toast').className) showToast(); stopCam?.(); $('body').replaceChildren(); const f = onShut; onShut = null; f?.(); });
 $('close').onclick = shut;
 
 // ---------- dagoverzicht ----------
@@ -69,10 +75,22 @@ const dayName = k => {
   const [y, m, d] = k.split('-').map(Number);
   return new Date(y, m - 1, d).toLocaleDateString('nl-NL', { weekday: 'short', day: 'numeric', month: 'long' });
 };
+// Eigen tekeningen per maaltijd: kom, boterham, bord en appel.
+const ART = [
+  [['path', { d: 'M6 24h36a18 16 0 0 1-36 0z', fill: '#3f6650' }], ['ellipse', { cx: 24, cy: 24, rx: 18, ry: 6, fill: '#fff3d6' }], ['circle', { cx: 18, cy: 23, r: 3, fill: '#4f6fa8' }], ['circle', { cx: 25, cy: 25, r: 3, fill: '#c2456b' }], ['circle', { cx: 31, cy: 22.500, r: 3, fill: '#4f6fa8' }]],
+  [['path', { d: 'M9 18c-4-8 6-11 15-11s19 3 15 11v5H9z', fill: '#d9a259' }], ['path', { d: 'M7 25c3-4 6 1 9-1s6 1 9-1 6 1 8-1 6 0 8 3z', fill: '#6f9e5b' }], ['path', { d: 'M9 26h30v4H9z', fill: '#c9503f' }], ['path', { d: 'M9 31h30v5a4 4 0 0 1-4 4H13a4 4 0 0 1-4-4z', fill: '#c58b42' }]],
+  [['circle', { cx: 24, cy: 24, r: 19, fill: '#d8e2d6' }], ['circle', { cx: 24, cy: 24, r: 14, fill: '#fffdf8' }], ['path', { d: 'M14 25a10 9 0 0 1 11-10c3 5-4 12-11 10z', fill: '#e08a5f' }], ['circle', { cx: 29, cy: 21, r: 4, fill: '#6f9e5b' }], ['circle', { cx: 32, cy: 26, r: 4, fill: '#5b8a4a' }], ['ellipse', { cx: 24, cy: 31, rx: 7, ry: 3.500, fill: '#eecb75' }]],
+  [['path', { d: 'M24 16c-4-4-15-3-15 9 0 9 7 17 11 17 2 0 2-1 4-1s2 1 4 1c4 0 11-8 11-17 0-12-11-13-15-9z', fill: '#c9503f' }], ['path', { d: 'M14 20c-2 2-2 6-1 9', fill: 'none', stroke: '#f0a090', 'stroke-width': 2.500, 'stroke-linecap': 'round' }], ['path', { d: 'M24 16c0-4 1-7 3-9', fill: 'none', stroke: '#6b4a2b', 'stroke-width': 2.500, 'stroke-linecap': 'round' }], ['path', { d: 'M27 11c2-5 7-5 10-4-1 4-6 6-10 4z', fill: '#6f9e5b' }]]
+];
+const mealArt = i => svg('svg', { viewBox: '0 0 48 48', width: 46, height: 46, class: 'art', 'aria-hidden': 'true' }, ...ART[i].map(([t, a]) => svg(t, a)));
+const amountText = (p, a) => p.per === 1 ? `${fmt(a, 2)} ${a === 1 ? 'portie' : 'porties'}` : p.label && a === p.serving ? `${p.label} (${fmt(a, 1)} ${p.unit})` : `${fmt(a, 1)} ${p.unit}`;
+// K, E, V en vezels; de letter zegt welke het is, de kleur helpt alleen.
+const dots = x => h('span', { className: 'dots' }, ...[['c', 'K'], ['p', 'E'], ['f', 'V'], ['v', 'Vz']].filter(([k]) => k !== 'v' || typeof x[k] === 'number').map(([k, t]) => h('span', {}, h('i', { className: 'd-' + k }, t), `${fmt(x[k])}${typeof x[k] === 'number' ? ' g' : ''}`)));
+const entryRow = e => h('button', { type: 'button', className: 'item', onclick: () => amountForm(e.prod, e) }, h('span', {}, h('b', {}, e.name), h('small', {}, amountText(e.prod, e.amount)), dots(e)), h('span', { className: 'kc' }, fmt(e.kcal)));
 function draw() {
   for (const t of TABS) { $('p-' + t).hidden = t !== tab; $('t-' + t).setAttribute('aria-current', t === tab ? 'page' : 'false'); }
   if (tab === 'recepten') return drawRecipes(); if (tab === 'training') return drawTraining(); if (tab === 'voortgang') return drawProgress();
-  const list = data.log[day] || [], t = total(list), goal = data.goals.kcal, left = Math.round(goal - t.kcal);
+  const list = data.log[day] || [], t = total(list), acts = data.activities?.[day] || [], burn = acts.reduce((a, x) => a + x.kcal, 0), goal = data.goals.kcal + (data.goals.addBurn ? burn : 0), left = Math.round(goal - t.kcal);
   $('day').textContent = dayName(day); $('next').disabled = day >= dayKey(new Date()); $('next').style.opacity = $('next').disabled ? .25 : 1;
   $('left').textContent = fmt(Math.abs(left)); $('leftLabel').textContent = left < 0 ? 'kcal te veel' : 'kcal over';
   $('eaten').textContent = fmt(t.kcal); $('goal').textContent = fmt(goal);
@@ -92,10 +110,12 @@ function draw() {
     b.setAttribute('aria-label', `${dayName(d)}, ${fmt(kc[i])} kcal`); return b;
   }));
   $('log').replaceChildren(...MEALS.map((m, i) => {
-    const l = list.filter(e => e.meal === m), add = btn('+', () => pick(m), 'add'); add.setAttribute('aria-label', 'Toevoegen aan ' + m.toLowerCase());
-    return h('section', { className: 'card' }, h('div', { className: 'row' }, h('h3', {}, m, h('small', {}, l.length ? `${fmt(total(l).kcal)} kcal` : `Richtlijn ${fmt(Math.round(goal * SHARE[i] / 50) * 50)} kcal`)), add), ...l.map(e =>
-      h('button', { type: 'button', className: 'item', onclick: () => amountForm(e.prod, e) }, h('span', {}, h('b', {}, e.name), h('small', {}, `${fmt(e.amount, 1)} ${e.unit} · E ${fmt(e.p)} · K ${fmt(e.c)} · V ${fmt(e.f)}`)), h('span', { className: 'kc' }, fmt(e.kcal)))));
+    const l = list.filter(e => e.meal === m), add = btn('+', () => { scanDay = day; pick(m); }, 'add'), round = x => Math.round(x / 10) * 10; add.setAttribute('aria-label', 'Toevoegen aan ' + m.toLowerCase());
+    return h('section', { className: 'card' }, h('div', { className: 'row' }, mealArt(i), h('h3', {}, m, h('small', {}, l.length ? `${fmt(total(l).kcal)} kcal` : `Aanbevolen: ${fmt(round(goal * SHARE[i] * .85))} tot ${fmt(round(goal * SHARE[i] * 1.15))} kcal`)), add), ...l.map(e => entryRow(e)));
   }));
+  const addAct = btn('+', () => activityForm(), 'add'); addAct.setAttribute('aria-label', 'Activiteit toevoegen');
+  $('acts').replaceChildren(h('div', { className: 'row' }, h('h3', {}, 'Activiteiten', h('small', {}, `${fmt(burn)} kcal verbrand${acts.length && data.goals.addBurn ? ', opgeteld bij je dagdoel' : ''}`)), addAct), ...acts.map(x =>
+    h('div', { className: 'item' }, h('span', {}, h('b', {}, x.name), h('small', {}, `${fmt(x.min)} minuten`)), h('span', { className: 'kc' }, fmt(x.kcal)), btn('Wis', () => { const d = day, old = data.activities[d]; data.activities[d] = old.filter(o => o !== x); save(); toast('Activiteit gewist', 'Terugzetten', () => { data.activities[d] = old; save(); }); }, 'txt'))));
   const w = data.water?.[day] || 0;
   $('wsum').textContent = `${fmt(w * .25, 2)} liter`;
   $('water').replaceChildren(...[...Array(Math.max(8, w + 1))].map((_, i) => {
@@ -108,6 +128,7 @@ $('next').onclick = () => { day = addDays(day, 1); draw(); };
 
 // ---------- portie ----------
 const mealNow = () => { const u = new Date().getHours(); return u >= 5 && u < 11 ? MEALS[0] : u >= 11 && u < 15 ? MEALS[1] : u >= 17 && u < 21 ? MEALS[2] : MEALS[3]; };
+const makeEntry = (prod, a, meal, old) => ({ id: old?.id ?? uid(), at: old?.at ?? Date.now(), name: prod.name, unit: prod.unit, amount: a, meal, prod: clean(prod), ...portion(prod, a) });
 function amountForm(prod, entry) {
   const known = data.products[prod.code] || {}, start = entry?.amount ?? known.last ?? prod.serving ?? (prod.per === 1 ? 1 : 100), meals = prod.per === 1;
   const amt = numField(meals ? 'Hoeveel porties?' : `Hoeveel ${prod.unit === 'ml' ? 'milliliter' : 'gram'}?`, 'amt', start), inp = amt.querySelector('input');
@@ -115,11 +136,11 @@ function amountForm(prod, entry) {
   const res = h('div', { className: 'res', role: 'status' });
   const upd = () => {
     const a = num(inp.value), x = portion(prod, a || 0);
-    res.replaceChildren(h('b', {}, fmt(x.kcal)), ' kcal', h('div', {}, Object.entries(MAC).map(([k, n]) => `${n} ${fmt(x[k], 1)}${x[k] === null ? '' : ' g'}`).join(' · ')));
+    res.replaceChildren(h('b', {}, fmt(x.kcal)), ' kcal', h('div', {}, Object.entries(MAC).map(([k, n]) => `${n} ${fmt(x[k], 1)}${x[k] === null ? '' : ' g'}`).concat(typeof x.v === 'number' ? `Vezels ${fmt(x.v, 1)} g` : []).join(' · ')));
   };
   inp.oninput = upd; upd();
   const set = v => () => { inp.value = String(v).replace('.', ','); upd(); };
-  const chips = meals ? [[.5, 'Halve portie'], [1, '1 portie'], [2, '2 porties']] : [[prod.serving, 'Portie'], [prod.pack, 'Hele verpakking'], [prod.pack && prod.pack / 2, 'Halve verpakking'], [100, '100 ' + prod.unit]].filter(c => c[0]);
+  const chips = meals ? [[.5, 'Halve portie'], [1, '1 portie'], [2, '2 porties']] : [[prod.serving, prod.label || 'Portie'], [prod.pack, 'Hele verpakking'], [prod.pack && prod.pack / 2, 'Halve verpakking'], [100, '100 ' + prod.unit]].filter(c => c[0]);
   open(prod.name,
     h('p', { className: 'note' }, [prod.brand, `${fmt(prod.kcal)} kcal per ${meals ? 'portie' : '100 ' + prod.unit}`].filter(Boolean).join(', ')), favBtn(prod, true),
     amt, h('div', { className: 'chips' }, ...chips.map(([v, n]) => btn(meals || /^100 /.test(n) ? n : `${n} (${fmt(v, 1)} ${prod.unit})`, set(v)))),
@@ -127,18 +148,16 @@ function amountForm(prod, entry) {
     h('div', { className: 'acts' }, ...[btn(entry ? 'Opslaan' : 'Toevoegen', () => {
       const a = num(inp.value); if (!a) { inp.focus(); return toast('Vul een hoeveelheid in.'); }
       if (!entry) day = scanDay;
-      const e = { id: entry?.id ?? uid(), at: entry?.at ?? Date.now(), name: prod.name, unit: prod.unit, amount: a, meal: meal.value, prod: clean(prod), ...portion(prod, a) };
-      const l = data.log[day] ||= [];
-      if (entry) l[l.findIndex(x => x.id === entry.id)] = e; else l.push(e);
+      if (entry) { const l = data.log[day]; l[l.findIndex(x => x.id === entry.id)] = makeEntry(prod, a, meal.value, entry); } else (data.log[day] ||= []).push(makeEntry(prod, a, meal.value));
       // Een oude regel aanpassen verandert het product zelf niet.
       data.products[prod.code] = { ...data.products[prod.code], ...(entry ? (data.products[prod.code] ? {} : clean(prod)) : clean(prod)), last: a, used: Date.now() };
       if (!entry) tab = 'dagboek';
-      save(); shut(); toast(entry ? 'Aangepast' : `${prod.name} toegevoegd`);
+      const to = back && meal.value; save(); if (to) pick(to, entry ? 'toegevoegd' : null); else shut(); toast(entry ? 'Aangepast' : `${prod.name} toegevoegd`);
     }, 'pri'), entry ? btn('Verwijderen', () => {
-      const d = day, l = data.log[d], i = l.findIndex(x => x.id === entry.id); l.splice(i, 1); save(); shut();
+      const d = day, l = data.log[d], i = l.findIndex(x => x.id === entry.id); l.splice(i, 1); const to = back; save(); if (to) pick(to, 'toegevoegd'); else shut();
       toast('Verwijderd', 'Terugzetten', () => { (data.log[d] ||= []).splice(i, 0, entry); save(); });
     }) : meals ? null : btn('Waarden aanpassen', () => productForm(prod))].filter(Boolean)),
-    prod.src === 'off' ? h('p', { className: 'note' }, 'Gegevens: Open Food Facts, ingevuld door vrijwilligers. Vergelijk bij twijfel met het etiket.') : null);
+    prod.src === 'basis' ? h('p', { className: 'note' }, 'Gemiddelde waarden uit USDA FoodData Central. Voor een merkproduct is de barcode nauwkeuriger.') : prod.src === 'off' ? h('p', { className: 'note' }, 'Gegevens: Open Food Facts, ingevuld door vrijwilligers. Vergelijk bij twijfel met het etiket.') : null);
 }
 let scanDay = day, pickMeal = null;
 
@@ -158,14 +177,14 @@ function favBtn(prod, text, after) {
 function productForm(p, message) {
   const unit = h('select', { id: 'unit' }, h('option', { value: 'g' }, 'gram'), h('option', { value: 'ml' }, 'milliliter')); unit.value = p.unit || 'g';
   open(p.name || 'Product invullen', message ? h('p', { className: 'warn' }, message) : null, h('p', { className: 'note' }, 'Neem de waarden per 100 g of 100 ml over van het etiket. Je hoeft dit maar één keer te doen.'),
-    field('Naam', 'name', p.name), h('div', { className: 'g2' }, h('label', {}, 'Per 100', unit), numField('Kcal', 'kcal', p.kcal), numField('Eiwit (g)', 'pp', p.p), numField('Koolhydraten (g)', 'pc', p.c), numField('Vet (g)', 'pf', p.f), numField('Portie', 'serving', p.serving)),
+    field('Naam', 'name', p.name), h('div', { className: 'g2' }, h('label', {}, 'Per 100', unit), numField('Kcal', 'kcal', p.kcal), numField('Eiwit (g)', 'pp', p.p), numField('Koolhydraten (g)', 'pc', p.c), numField('Vet (g)', 'pf', p.f), numField('Vezels (g)', 'pv', p.v), numField('Portie', 'serving', p.serving)),
     h('div', { className: 'acts' }, btn('Verder', () => {
-      const v = id => $(id).value, bad = ['kcal', 'pp', 'pc', 'pf', 'serving'].find(id => v(id).trim() && num(v(id)) === null);
+      const v = id => $(id).value, bad = ['kcal', 'pp', 'pc', 'pf', 'pv', 'serving'].find(id => v(id).trim() && num(v(id)) === null);
       if (bad) { $(bad).focus(); return toast('Dit is geen geldig getal.'); }
       if (!v('name').trim()) { $('name').focus(); return toast('Vul een naam in.'); }
       const kcal = num(v('kcal'));
       if (kcal === null || kcal > 950) { $('kcal').focus(); return toast(kcal === null ? 'Vul de calorieën in.' : 'Meer dan 950 kcal per 100 kan niet. Staat er kJ?'); }
-      const prod = { ...p, code: p.code || 'eigen-' + uid(), src: 'eigen', name: v('name').trim(), unit: unit.value, kcal, p: num(v('pp')), c: num(v('pc')), f: num(v('pf')), serving: num(v('serving')) || null };
+      const prod = { ...p, code: p.code || 'eigen-' + uid(), src: 'eigen', name: v('name').trim(), unit: unit.value, kcal, p: num(v('pp')), c: num(v('pc')), f: num(v('pf')), v: num(v('pv')), serving: num(v('serving')) || null };
       data.products[prod.code] = { ...data.products[prod.code], ...clean(prod), used: Date.now() }; save(); amountForm(prod);
     }, 'pri')));
 }
@@ -193,7 +212,7 @@ async function read(img) {
   const r = await ZXingWASM.readBarcodes(img, { formats: ['EAN13', 'EAN8', 'UPCA', 'UPCE'], tryHarder: true, maxNumberOfSymbols: 1 });
   return r.length ? cleanCode(r[0].text) : null;
 }
-$('scan').onclick = () => { pickMeal = null; if (tab !== 'dagboek') day = dayKey(new Date()); scan(); };
+$('scan').onclick = () => { pickMeal = null; back = null; if (tab !== 'dagboek') day = dayKey(new Date()); scan(); };
 async function scan() {
   scanDay = day;
   const video = h('video', { muted: true, playsInline: true }); video.setAttribute('playsinline', '');
@@ -235,20 +254,80 @@ async function scan() {
 }
 
 // ---------- producten kiezen ----------
-function pick(meal) {
-  scanDay = day; pickMeal = meal; const list = h('div'), q = field('Zoek in je producten', 'q', '');
-  const row = p => h('div', { className: 'pr' }, h('button', { type: 'button', className: 'item', onclick: () => amountForm(p) }, h('span', {}, h('b', {}, p.name), h('small', {}, p.brand || (p.per === 1 ? 'Recept' : ''))), h('span', { className: 'kc' }, fmt(p.kcal))), favBtn(p, false, show));
-  const show = () => {
-    const s = $('q')?.value.toLowerCase() || '';
-    const l = Object.values(data.products).filter(p => `${p.name} ${p.brand || ''}`.toLowerCase().includes(s)).sort((a, b) => (b.used || 0) - (a.used || 0));
-    const fav = l.filter(p => p.fav), rest = l.filter(p => !p.fav).slice(0, 40);
-    list.replaceChildren();
-    if (fav.length) list.append(h('h3', {}, 'Favorieten'), ...fav.map(row));
-    if (rest.length) list.append(h('h3', {}, 'Eerder gebruikt'), ...rest.map(row));
-    if (!l.length) list.append(h('p', { className: 'empty' }, s ? 'Niets gevonden.' : 'Producten die je scant of invult, vind je hier terug. Met de ster maak je er een favoriet van.'));
+let pickTab = 'recent', sort = 'match';
+const PTABS = [['recent', 'Recent'], ['favoriet', 'Favorieten'], ['toegevoegd', 'Toegevoegd'], ['basis', 'Basis'], ['drank', 'Dranken'], ['sport', 'Supplementen'], ['uit', 'Uit eten'], ['eigen', 'Eigen']];
+const FOODMAP = Object.fromEntries(FOODS.map(f => [f.code, f]));
+// Basisproducten volgen de lijst in de app; alleen favoriet en laatste hoeveelheid komen uit de opslag.
+const known = p => FOODMAP[p.code] ? { ...p, ...FOODMAP[p.code] } : p;
+const saved = () => Object.entries(data.products).map(([code, p]) => known({ ...p, code }));
+const recents = l => [...l].sort((a, b) => (b.used || 0) - (a.used || 0));
+const defAmount = p => data.products[p.code]?.last ?? p.serving ?? (p.per === 1 ? 1 : 100);
+function pick(meal, start) {
+  pickMeal = meal; back = meal; if (start) pickTab = start; else if (!$('dlg').open) pickTab = 'recent';
+  const list = h('div'), sum = h('div', { className: 'card sum' }), tabs = h('div', { className: 'tabs' }), q = h('input', { id: 'q', type: 'search', placeholder: 'Zoek een product', autocomplete: 'off', enterKeyHint: 'search' }); q.setAttribute('aria-label', 'Zoek een product');
+  const sc = btn('', scan, 'scanb'); sc.setAttribute('aria-label', 'Scan barcode'); sc.append($('scan').querySelector('svg').cloneNode(true));
+  const order = h('select', { id: 'sort' }, ...[['match', 'Beste resultaat'], ['naam', 'Naam'], ['weinig', 'Minste kcal'], ['eiwit', 'Meeste eiwit']].map(([v, t]) => h('option', { value: v }, t))); order.value = sort; order.setAttribute('aria-label', 'Sorteren');
+  const here = () => (data.log[scanDay] || []).filter(e => e.meal === meal);
+  const add = (p, a) => {
+    const e = makeEntry(p, a, meal), l = data.log[scanDay] ||= []; l.push(e);
+    data.products[p.code] = { ...data.products[p.code], ...clean(p), last: a, used: Date.now() }; save(); head();
+    toast(`${p.name} toegevoegd`, 'Ongedaan', () => { data.log[scanDay] = data.log[scanDay].filter(x => x.id !== e.id); save(); if (q.isConnected) show(); });
   };
-  q.querySelector('input').oninput = show;
-  open(meal || 'Producten', h('div', { className: 'acts' }, btn('Scan barcode', scan, 'pri'), btn('Zelf invullen', () => productForm({}))), q, list); show();
+  const row = p => {
+    const a = defAmount(p), x = portion(p, a), plus = btn('+', () => add(p, a), 'add'); plus.setAttribute('aria-label', `${p.name} direct toevoegen, ${amountText(p, a)}`);
+    return h('div', { className: 'card food' }, h('button', { type: 'button', className: 'item', onclick: () => amountForm(p) }, h('span', {}, h('b', {}, p.name), h('small', {}, [amountText(p, a), `${fmt(x.kcal)} kcal`, p.brand].filter(Boolean).join(' · ')), dots(x))), favBtn(p, false, () => pickTab === 'favoriet' && show()), plus);
+  };
+  const mealRow = m => { const t = total(m.items.map(i => portion(i.prod, i.amount))), plus = btn('+', () => { const es = m.items.map(i => makeEntry(i.prod, i.amount, meal)); (data.log[scanDay] ||= []).push(...es); save(); head(); toast(`${m.name} toegevoegd`, 'Ongedaan', () => { const ids = es.map(e => e.id); data.log[scanDay] = data.log[scanDay].filter(x => !ids.includes(x.id)); save(); if (q.isConnected) show(); }); }, 'add'); plus.setAttribute('aria-label', `${m.name} toevoegen`);
+    return h('div', { className: 'card food' }, h('div', { className: 'item' }, h('span', {}, h('b', {}, m.name), h('small', {}, `Maaltijd · ${m.items.length} producten · ${fmt(t.kcal)} kcal`), dots(t))), btn('Wis', () => { const old = data.meals; data.meals = old.filter(x => x !== m); save(); show(); toast('Maaltijd gewist', 'Terugzetten', () => { data.meals = old; save(); if (q.isConnected) show(); }); }, 'txt'), plus); };
+  const sorted = (l, s) => sort === 'naam' ? [...l].sort((a, b) => a.name.localeCompare(b.name, 'nl')) : sort === 'weinig' ? [...l].sort((a, b) => a.kcal - b.kcal) : sort === 'eiwit' ? [...l].sort((a, b) => (b.p || 0) / (b.per || 100) * (b.per === 1 ? .003 : 1) - (a.p || 0) / (a.per || 100) * (a.per === 1 ? .003 : 1)) : s ? [...l].sort((a, b) => b.score - a.score || (b.used || 0) - (a.used || 0)) : l;
+  const head = () => {
+    const t = total(data.log[scanDay] || []), g = data.goals.kcal, bar = (v, m, c) => { const i = h('i'); i.style.width = Math.min(100, v / m * 100) + '%'; return h('div', { className: 'bar ' + c }, i); };
+    sum.replaceChildren(h('div', { className: 'row' }, h('b', { style: 'flex:1' }, dayName(scanDay)), h('span', {}, `${fmt(t.kcal)} / ${fmt(g)} kcal`)), bar(t.kcal, g, 'b-k'), h('div', { className: 'three' }, ...[['c', 'Koolh.'], ['p', 'Eiwit'], ['f', 'Vet']].map(([k, n]) => h('div', {}, n, bar(t[k], macroGoal(k), 'b-' + k), `${fmt(t[k])} / ${fmt(macroGoal(k))} g`))));
+    tabs.querySelector('[data-t=toegevoegd]')?.replaceChildren(`Toegevoegd${here().length ? ` (${here().length})` : ''}`);
+  };
+  const show = () => {
+    const s = q.value.trim(), stored = saved(), empty = t => h('p', { className: 'empty' }, t); order.hidden = !s && ['toegevoegd', 'eigen'].includes(pickTab);
+    for (const b of tabs.children) { const on = !s && b.dataset.t === pickTab; b.setAttribute('aria-pressed', on); if (on) tabs.scrollLeft = b.offsetLeft - tabs.offsetLeft - (tabs.clientWidth - b.offsetWidth) / 2; }
+    let l = [], none = '', extra = [];
+    if (s) {
+      const seen = new Set(), all = [...stored, ...FOODS, ...[...(data.recipes || []), ...RECIPES].map(recProd)].filter(p => !seen.has(p.code) && seen.add(p.code));
+      l = all.map(p => ({ ...p, score: matchScore(p.name, `${p.brand || ''} ${p.zoek || ''}`, s) })).filter(p => p.score);
+      extra = (data.meals || []).filter(m => matchScore(m.name, '', s)).map(mealRow); none = `Niets gevonden voor ‘${s}’. Een merkproduct vind je met de barcode, of vul het zelf in.`;
+    } else if (pickTab === 'recent') { l = recents(stored.filter(p => p.last)).slice(0, 40); none = 'Wat je toevoegt, vind je hier de volgende keer terug.'; }
+    else if (pickTab === 'favoriet') { l = recents(stored.filter(p => p.fav)); none = 'Tik op de ster bij een product om er een favoriet van te maken.'; }
+    else if (pickTab === 'toegevoegd') { const es = here(); list.replaceChildren(...(es.length ? [h('div', { className: 'card' }, ...es.map(entryRow)), btn('Bewaar als maaltijd', () => saveMeal(meal, es))] : [empty(`Je hebt nog niets toegevoegd aan ${meal.toLowerCase()}.`)])); return head(); }
+    else if (pickTab === 'eigen') {
+      l = recents(stored.filter(p => p.src === 'eigen')).concat((data.recipes || []).map(recProd)); const tile = (t, sub, fn) => h('button', { type: 'button', className: 'tile', onclick: fn }, h('b', {}, t), h('small', {}, sub));
+      extra = [h('div', { className: 'tiles' }, tile('Product maken', 'Van het etiket', () => productForm({})), tile('Recept maken', 'Met ingrediënten', () => { recipeForm({ meal }); }), tile('Maaltijd maken', `Uit je ${meal.toLowerCase()}`, () => { const es = here(); es.length ? saveMeal(meal, es) : toast(`Voeg eerst producten toe aan ${meal.toLowerCase()}. Daarna kun je ze samen bewaren.`); })), ...(data.meals || []).map(mealRow)];
+    } else l = FOODS.filter(f => f.cat === pickTab);
+    list.replaceChildren(...extra, ...sorted(l, s).slice(0, 80).map(row));
+    if (!l.length && !extra.length) list.append(empty(none));
+    if (s) list.append(h('div', { className: 'acts' }, btn('Scan barcode', scan, 'pri'), btn('Zelf invullen', () => productForm({ name: s }))));
+    head();
+  };
+  tabs.append(...PTABS.map(([k, t]) => { const b = btn(t, () => { pickTab = k; q.value = ''; show(); }); b.dataset.t = k; return b; }));
+  q.oninput = show; order.onchange = () => { sort = order.value; show(); };
+  open(meal, h('div', { className: 'row find' }, q, sc), sum, tabs, order, list, h('div', { className: 'foot' }, btn('Klaar', () => { tab = 'dagboek'; day = scanDay; shut(); draw(); }, 'pri wide'))); show();
+}
+function saveMeal(meal, es) {
+  open('Maaltijd bewaren', field('Naam', 'mn', '', { placeholder: `Bijvoorbeeld mijn vaste ${meal.toLowerCase()}` }), h('div', { className: 'card' }, ...es.map(e => h('div', { className: 'item' }, h('span', {}, h('b', {}, e.name), h('small', {}, amountText(e.prod, e.amount))), h('span', { className: 'kc' }, fmt(e.kcal))))),
+    h('div', { className: 'acts' }, btn('Bewaren', () => { const name = $('mn').value.trim(); if (!name) { $('mn').focus(); return toast('Vul een naam in.'); } (data.meals ||= []).unshift({ id: uid(), name, items: es.map(e => ({ prod: clean(e.prod), amount: e.amount })) }); save(); pick(meal, 'eigen'); toast('Maaltijd bewaard'); }, 'pri')));
+}
+
+// ---------- activiteiten ----------
+// MET-waarden uit het 2024 Adult Compendium of Physical Activities.
+const SPORT = [['Wandelen', 3.8], ['Stevig wandelen', 4.8], ['Rustig fietsen', 6.8], ['Stevig fietsen', 8], ['Hardlopen, 8 km/u', 8.5], ['Hardlopen, 10 km/u', 9.3], ['Krachttraining', 3.5], ['Crosstrainer', 5], ['Roeimachine', 5], ['Zwemmen', 5.8], ['Voetbal', 7], ['Tennis', 6.8], ['Yoga', 2.3], ['Traplopen', 6.8], ['Schoonmaken', 3.3], ['Iets anders', null]];
+function activityForm() {
+  const W = data.weight || {}, last = W[Object.keys(W).sort().pop()], sel = h('select', { id: 'an' }, ...SPORT.map(([n]) => h('option', { value: n }, n)));
+  const own = field('Naam', 'ao', ''), min = numField('Minuten', 'am', 30), kg = numField('Je gewicht (kg)', 'aw', last ?? 75), kc = numField('Verbrand (kcal)', 'ak', '');
+  const calc = () => { const m = SPORT.find(s => s[0] === sel.value)[1]; own.hidden = m !== null; kg.hidden = m === null; if (m !== null) kc.querySelector('input').value = burned(m, num(min.querySelector('input').value) || 0, num(kg.querySelector('input').value) || 0); };
+  sel.onchange = () => { kc.querySelector('input').value = ''; calc(); }; for (const f of [min, kg]) f.querySelector('input').oninput = calc; calc();
+  open('Activiteit', h('label', {}, 'Wat heb je gedaan?', sel), own, h('div', { className: 'g2' }, min, kg, kc), h('p', { className: 'note' }, 'Dit is een schatting van wat je extra verbrandt boven rust. Je kunt het getal aanpassen.'),
+    h('div', { className: 'acts' }, btn('Toevoegen', () => {
+      const n = own.hidden ? sel.value : $('ao').value.trim(), m = num($('am').value), k = num($('ak').value);
+      if (!n) { $('ao').focus(); return toast('Vul een naam in.'); } if (!m || m > 1440) { $('am').focus(); return toast('Vul het aantal minuten in.'); } if (k === null || k > 10000) { $('ak').focus(); return toast('Vul de verbrande calorieën in.'); }
+      ((data.activities ||= {})[day] ||= []).push({ id: uid(), name: n, min: m, kcal: Math.round(k) }); save(); shut();
+    }, 'pri')));
 }
 
 // ---------- recepten ----------
@@ -278,7 +357,7 @@ function recipeForm(r) {
       const x = { id: r.id || uid(), name, meal: meal.value, n: num($('rp').value) || 1, kcal, p: num($('re').value), c: num($('rc').value), f: num($('rf').value), ing: lines('ri'), steps: lines('rs') };
       data.recipes = [x, ...(data.recipes || []).filter(o => o.id !== x.id)];
       const pr = recProd(x); if (data.products[pr.code]) data.products[pr.code] = { ...data.products[pr.code], ...pr };
-      recMeal = x.meal; save(); shut();
+      recMeal = x.meal; const to = back; save(); if (to) pick(to, 'eigen'); else shut();
     }, 'pri'), ...(r.id ? [btn('Verwijderen', () => { const old = data.recipes; data.recipes = old.filter(o => o.id !== r.id); save(); shut(); toast('Verwijderd', 'Terugzetten', () => { data.recipes = old; save(); }); })] : [])));
 }
 
@@ -450,10 +529,11 @@ $('settings').onclick = () => {
   const imp = h('input', { type: 'file', accept: '.json,application/json', id: 'imp' }); imp.onchange = () => imp.files[0] && restore(imp.files[0]);
   const g = data.goals;
   open('Instellingen', h('div', { className: 'g2' }, numField('Dagdoel (kcal)', 'gk', g.kcal), numField('Eiwit (g)', 'gp', g.p), numField('Koolhydraten (g)', 'gc', g.c), numField('Vet (g)', 'gf', g.f), numField('Stappen per dag', 'gs', g.steps || 8000)),
+    h('label', { className: 'check' }, h('input', { type: 'checkbox', id: 'gb', checked: !!g.addBurn }), 'Tel verbrande kcal op bij mijn dagdoel'),
     h('p', { className: 'note' }, 'Laat je eiwit, koolhydraten en vet leeg, dan rekent de app met 20%, 50% en 30% van je dagdoel.'),
     h('div', { className: 'acts' }, btn('Opslaan', () => {
       const kcal = num($('gk').value); if (!kcal) { $('gk').focus(); return toast('Vul een dagdoel in.'); }
-      data.goals = { kcal, p: num($('gp').value) || null, c: num($('gc').value) || null, f: num($('gf').value) || null, steps: parseSteps($('gs').value) || 8000 }; save(); shut();
+      data.goals = { kcal, p: num($('gp').value) || null, c: num($('gc').value) || null, f: num($('gf').value) || null, steps: parseSteps($('gs').value) || 8000, addBurn: $('gb').checked }; save(); shut();
     }, 'pri')),
     h('h3', { style: 'margin-top:28px' }, 'Back-up'), h('p', { className: 'note' }, 'Alles staat alleen op dit apparaat, ook je foto\'s. Verwijder je de app of de browsergegevens, dan is het weg. Een back-up bevat alles, dus bewaar hem op een privéplek. Alleen de gescande barcode gaat naar Open Food Facts.'),
     btn('Back-up bewaren', backup), h('label', {}, 'Back-up terugzetten', imp));
