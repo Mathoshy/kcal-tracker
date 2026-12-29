@@ -48,14 +48,40 @@ async function lookup(code, fetcher = fetch) {
   } finally { clearTimeout(t); }
 }
 
-const portion = (prod, amount) => Object.fromEntries(NUT.map(k => [k, prod[k] === null || prod[k] === undefined ? null : prod[k] * amount / 100]));
+const portion = (prod, amount) => Object.fromEntries(NUT.map(k => [k, prod[k] === null || prod[k] === undefined ? null : prod[k] * amount / (prod.per || 100)]));
 const total = list => Object.fromEntries(NUT.map(k => [k, list.reduce((a, e) => a + (e[k] || 0), 0)]));
 const dayKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const addDays = (key, n) => { const [y, m, d] = key.split('-').map(Number); return dayKey(new Date(y, m - 1, d + n)); };
 
-function validBackup(d) {
-  const obj = x => x && typeof x === 'object' && !Array.isArray(x);
-  return obj(d) && obj(d.goals) && obj(d.products) && obj(d.log) && Object.entries(d.log).every(([k, l]) =>
-    /^\d{4}-\d\d-\d\d$/.test(k) && Array.isArray(l) && l.every(e => obj(e) && typeof e.name === 'string' && typeof e.kcal === 'number'));
+// Leest een aantal stappen uit geplakte tekst, zoals "8432", "8.432" of "8432,0 stappen".
+function parseSteps(text) {
+  const m = String(text ?? '').trim().match(/^\d[\d.,\u00a0\u202f ]*/); if (!m) return null;
+  const s = m[0].replace(/[\s.,]+$/, ''), g = s.match(/^(\d{1,3}(?:[.,\s]\d{3})+)(?:[.,]\d+)?$/);
+  const n = Math.round(Number(g ? g[1].replace(/\D/g, '') : s.replace(',', '.')));
+  return Number.isFinite(n) && n <= 200000 ? n : null;
 }
-if (typeof module !== 'undefined') module.exports = { num, cleanCode, fromOFF, lookup, portion, total, dayKey, addDays, validBackup };
+
+const exKey = n => String(n).trim().toLowerCase().replace(/\s+/g, ' ');
+const done = ex => ex.sets.filter(s => s.reps > 0);
+const better = (a, b) => !b || (a.kg || 0) > (b.kg || 0) || ((a.kg || 0) === (b.kg || 0) && a.reps > b.reps);
+// Vorige keer en record voor een oefening, gerekend over trainingen vóór `before`.
+function exHistory(workouts, name, before = Infinity) {
+  let last = null, at = -1, best = null;
+  for (const w of workouts) if (w.at < before) for (const ex of w.ex) if (exKey(ex.name) === exKey(name)) {
+    const l = done(ex); if (!l.length) continue;
+    if (w.at > at) { at = w.at; last = l; }
+    for (const s of l) if (better(s, best)) best = s;
+  }
+  return { last, best };
+}
+
+function validBackup(d) {
+  const obj = x => !!x && typeof x === 'object' && !Array.isArray(x), n = x => typeof x === 'number' && Number.isFinite(x), nn = x => x === null || x === undefined || n(x);
+  const day = k => /^\d{4}-\d\d-\d\d$/.test(k), opt = (x, f) => x === undefined || f(x), days = x => obj(x) && Object.entries(x).every(([k, v]) => day(k) && n(v));
+  return obj(d) && obj(d.goals) && n(d.goals.kcal) && obj(d.products) && Object.values(d.products).every(p => obj(p) && typeof p.name === 'string') && obj(d.log)
+    && Object.entries(d.log).every(([k, l]) => day(k) && Array.isArray(l) && l.every(e => obj(e) && typeof e.name === 'string' && n(e.kcal) && obj(e.prod)))
+    && opt(d.water, days) && opt(d.steps, days) && opt(d.weight, days)
+    && opt(d.workouts, l => Array.isArray(l) && l.every(w => obj(w) && n(w.at) && day(w.day) && Array.isArray(w.ex) && w.ex.every(e => obj(e) && typeof e.name === 'string' && Array.isArray(e.sets) && e.sets.every(s => obj(s) && nn(s.kg) && nn(s.reps)))))
+    && opt(d.recipes, l => Array.isArray(l) && l.every(r => obj(r) && typeof r.name === 'string' && n(r.kcal) && Array.isArray(r.ing) && Array.isArray(r.steps)));
+}
+if (typeof module !== 'undefined') module.exports = { num, cleanCode, fromOFF, lookup, portion, total, dayKey, addDays, validBackup, parseSteps, exHistory, better, done };
