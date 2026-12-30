@@ -476,7 +476,55 @@ function lineChart(pts) {
   };
   chartRO?.disconnect(); chartRO = new ResizeObserver(render); chartRO.observe(box); return box;
 }
+// ---------- kcal-calculator ----------
+const ACT = [[1.2, 'Weinig, geen sport'], [1.375, 'Sport 1 tot 3 dagen per week'], [1.55, 'Sport 3 tot 5 dagen per week'], [1.725, 'Sport 6 of 7 dagen per week'], [1.9, 'Zwaar werk of topsport']];
+const AIM = [['af', 'Rustig afvallen'], ['blijf', 'Op gewicht blijven'], ['aan', 'Rustig aankomen']];
+const lastWeight = () => { const W = data.weight || {}; return W[Object.keys(W).sort().pop()]; };
+const profileNeeds = (p, kg) => needs({ ...p, kg, age: new Date().getFullYear() - p.born });
+function drawCalc() {
+  const p = data.profile, g = data.goals.kcal, kg = lastWeight(), now = p && kg ? profileNeeds(p, kg) : null, moved = now && p.kcal === g && Math.abs(now.kcal - g) >= 50;
+  $('calc').replaceChildren(h('div', { className: 'row' }, h('h3', {}, 'Kcal-calculator', h('small', {}, `Je dagdoel is nu ${fmt(g)} kcal`)), btn('Berekenen', calcForm, 'pri')),
+    h('p', { className: 'note' }, moved ? `Met je laatste gewicht kom je uit op ${fmt(now.kcal)} kcal per dag. Tik op Berekenen om dat te bekijken.` : 'Schat hoeveel kcal en eiwit je per dag nodig hebt.'));
+}
+function calcForm() {
+  const p = data.profile || {}, year = new Date().getFullYear(), pickOne = (label, id, opts, v) => { const s = h('select', { id }, ...opts.map(([k, t]) => h('option', { value: k }, t))); s.value = v; return h('label', {}, label, s); };
+  const form = h('div', {}, h('div', { className: 'g2' }, pickOne('Geslacht', 'cs', [['', 'Kies'], ['man', 'Man'], ['vrouw', 'Vrouw']], p.sex || ''), numField('Geboortejaar', 'cb', p.born), numField('Lengte (cm)', 'cl', p.cm), numField('Gewicht (kg)', 'cw', lastWeight())),
+    pickOne('Hoeveel beweeg je?', 'ca', ACT, p.act || 1.375), pickOne('Wat is je doel?', 'cg', AIM, p.goal || 'blijf'), h('label', { className: 'check' }, h('input', { type: 'checkbox', id: 'ck', checked: !!p.strength }), 'Ik doe aan krachttraining'));
+  const out = h('div'); out.setAttribute('aria-live', 'polite');
+  const read = () => {
+    const v = { sex: $('cs').value, born: num($('cb').value), cm: num($('cl').value), act: Number($('ca').value), goal: $('cg').value, strength: $('ck').checked }, kg = num($('cw').value);
+    if (!v.sex) return { id: 'cs', msg: 'Kies man of vrouw.' };
+    if (!Number.isInteger(v.born) || v.born < year - 100 || v.born > year) return { id: 'cb', msg: 'Vul je geboortejaar in, bijvoorbeeld 1995.' };
+    if (year - v.born < 18) return { id: 'cb', msg: 'Deze berekening klopt alleen voor volwassenen.' };
+    if (!v.cm || v.cm < 120 || v.cm > 230) return { id: 'cl', msg: 'Vul je lengte in centimeters in, bijvoorbeeld 178.' };
+    if (!kg || kg < 30 || kg > 300) return { id: 'cw', msg: 'Vul je gewicht in kilo in.' };
+    return { v, kg, n: profileNeeds(v, kg) };
+  };
+  const calc = () => {
+    const x = read(); if (x.msg) return out.replaceChildren(h('p', { className: 'note' }, x.msg)); const { n, v } = x;
+    out.replaceChildren(h('div', { className: 'res' }, h('div', {}, h('b', {}, fmt(n.kcal)), ' kcal per dag'), h('div', {}, `Eiwit ${fmt(n.p)} g · Koolhydraten ${fmt(n.c)} g · Vet ${fmt(n.f)} g`)),
+      h('p', { className: 'note' }, `Je verbruikt naar schatting ${fmt(n.use)} kcal per dag, waarvan ${fmt(n.rest)} in rust.${Math.abs(n.week) >= .05 ? ` Met dit doel ga je ongeveer ${fmt(Math.abs(n.week), 1)} kg per week ${n.week < 0 ? 'omlaag' : 'omhoog'}.` : ''}`),
+      ...[n.thin && h('p', { className: 'warn' }, `Je gewicht is laag voor je lengte.${v.goal === 'af' ? ' Daarom rekent de app niet met afvallen.' : ''} Overleg met je huisarts of een diëtist.`), n.floored && h('p', { className: 'note' }, 'De uitkomst is opgehoogd, omdat minder eten dan dit niet verstandig is zonder begeleiding.')].filter(Boolean),
+      btn('Gebruik als dagdoel', () => {
+        const x = read(); if (x.msg) { $(x.id).focus(); return toast(x.msg); }
+        const old = { goals: data.goals, profile: data.profile, weight: data.weight }, today = dayKey(new Date());
+        data.goals = { ...data.goals, kcal: x.n.kcal, p: x.n.p, c: x.n.c, f: x.n.f, addBurn: false }; data.profile = { ...x.v, kcal: x.n.kcal };
+        if (x.kg !== lastWeight()) data.weight = { ...data.weight, [today]: x.kg };
+        save(); shut(); toast(`Je dagdoel is nu ${fmt(x.n.kcal)} kcal`, 'Ongedaan', () => { for (const k in old) if (old[k] === undefined) delete data[k]; else data[k] = old[k]; save(); });
+      }, 'pri wide'),
+      h('p', { className: 'note' }, `Dit vervangt je huidige doelen.${data.goals.addBurn ? ' Verbrande kcal optellen gaat uit, want je sport zit al in deze berekening.' : ' Je sport zit al in deze berekening, dus verbrande kcal worden niet nog eens opgeteld.'} Een nieuw gewicht komt ook in je gewichtsverloop.`));
+  };
+  form.oninput = form.onchange = calc;
+  open('Kcal-calculator', form, out, h('details', {}, h('summary', {}, 'Hoe wordt dit berekend?'), h('ol', {}, ...[
+    'Je verbruik in rust: 10 × gewicht + 6,25 × lengte − 5 × leeftijd, en dan + 5 voor een man of − 161 voor een vrouw. Dit is de formule van Mifflin-St Jeor. Die kent alleen man en vrouw.',
+    'Dat getal gaat maal een factor voor beweging, van 1,2 (weinig) tot 1,9 (zwaar werk of topsport).',
+    'Bij afvallen gaat er 15% af, met hooguit 500 kcal. Bij aankomen komt er 10% bij, met hooguit 300 kcal.',
+    'De uitkomst komt nooit onder je verbruik in rust, en nooit onder 1.200 kcal voor een vrouw of 1.500 kcal voor een man.',
+    'Eiwit is 1,6 gram per kilo bij krachttraining, 1,2 bij afvallen en anders 0,83. Vet is 30% van je kcal en de rest is koolhydraten.'].map(t => h('li', {}, t)))),
+    h('p', { className: 'note' }, 'Dit is een schatting. Kijk na een paar weken naar je gewicht en pas je doel zo nodig aan. Ben je zwanger, geef je borstvoeding, heb je een eetstoornis (gehad) of een ziekte, gebruik dit dan niet zonder je huisarts of diëtist.')); calc();
+}
 function drawProgress() {
+  drawCalc();
   const today = dayKey(new Date()), W = data.weight || {}, all = Object.keys(W).sort().map(k => [k, W[k]]), from = range ? addDays(today, -range) : '', pts = all.filter(p => p[0] >= from);
   const diff = pts.length > 1 ? pts[pts.length - 1][1] - pts[0][1] : null;
   $('weight').replaceChildren(h('div', { className: 'row' }, h('h3', {}, 'Gewicht'), btn('Invullen', weightForm, 'pri')),
@@ -571,7 +619,7 @@ $('settings').onclick = () => {
   const imp = h('input', { type: 'file', accept: '.json,application/json', id: 'imp' }); imp.onchange = () => imp.files[0] && restore(imp.files[0]);
   const g = data.goals;
   open('Instellingen', h('div', { className: 'g2' }, numField('Dagdoel (kcal)', 'gk', g.kcal), numField('Eiwit (g)', 'gp', g.p), numField('Koolhydraten (g)', 'gc', g.c), numField('Vet (g)', 'gf', g.f), numField('Stappen per dag', 'gs', g.steps || 8000)),
-    h('label', { className: 'check' }, h('input', { type: 'checkbox', id: 'gb', checked: !!g.addBurn }), 'Tel verbrande kcal op bij mijn dagdoel'),
+    h('label', { className: 'check' }, h('input', { type: 'checkbox', id: 'gb', checked: !!g.addBurn }), 'Tel verbrande kcal op bij mijn dagdoel'), data.profile ? h('p', { className: 'note' }, 'Komt je dagdoel uit de calculator? Laat dit dan uit, want je sport zit daar al in.') : '',
     h('p', { className: 'note' }, 'Laat je eiwit, koolhydraten en vet leeg, dan rekent de app met 20%, 50% en 30% van je dagdoel.'),
     h('div', { className: 'acts' }, btn('Opslaan', () => {
       const kcal = num($('gk').value); if (!kcal) { $('gk').focus(); return toast('Vul een dagdoel in.'); }

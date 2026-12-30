@@ -122,15 +122,26 @@ function exHistory(workouts, name, before = Infinity) {
   return { last, best };
 }
 
+// ---------- dagbehoefte ----------
+// Rustverbruik volgens Mifflin-St Jeor, maal een factor voor beweging (sport zit daar al in).
+// Afvallen: 15% minder met hooguit 500 kcal; aankomen: 10% meer met hooguit 300. Nooit onder het rustverbruik of 1.200/1.500 kcal.
+function needs({ sex, age, cm, kg, act, goal, strength }) {
+  const rest = 10 * kg + 6.25 * cm - 5 * age + (sex === 'man' ? 5 : -161), use = rest * act, bmi = kg / (cm / 100) ** 2, thin = bmi < 18.5, aim = thin && goal === 'af' ? 'blijf' : goal, r = x => Math.round(x / 10) * 10;
+  const want = aim === 'af' ? use - Math.min(500, use * .15) : aim === 'aan' ? use + Math.min(300, use * .1) : use, floor = Math.max(rest, sex === 'man' ? 1500 : 1200), kcal = Math.max(r(want), Math.ceil(floor / 10) * 10);
+  const p = Math.round((strength ? 1.6 : aim === 'af' ? 1.2 : .83) * Math.min(kg, 30 * (cm / 100) ** 2)), f = Math.round(kcal * .3 / 9), c = Math.max(0, Math.round((kcal - 4 * p - 9 * f) / 4));
+  return { rest: r(rest), use: r(use), kcal, p, c, f, thin, floored: want < floor - 5, week: (kcal - use) * 7 / 7700 };
+}
+
 function validBackup(d) {
   const obj = x => !!x && typeof x === 'object' && !Array.isArray(x), n = x => typeof x === 'number' && Number.isFinite(x), nn = x => x === null || x === undefined || n(x);
   const day = k => /^\d{4}-\d\d-\d\d$/.test(k), opt = (x, f) => x === undefined || f(x), days = x => obj(x) && Object.entries(x).every(([k, v]) => day(k) && n(v));
   return obj(d) && obj(d.goals) && n(d.goals.kcal) && obj(d.products) && Object.values(d.products).every(p => obj(p) && typeof p.name === 'string') && obj(d.log)
     && Object.entries(d.log).every(([k, l]) => day(k) && Array.isArray(l) && l.every(e => obj(e) && typeof e.name === 'string' && n(e.kcal) && obj(e.prod)))
+    && opt(d.profile, p => obj(p) && ['man', 'vrouw'].includes(p.sex) && [p.born, p.cm, p.act].every(n))
     && opt(d.water, days) && opt(d.steps, days) && opt(d.weight, days)
     && opt(d.workouts, l => Array.isArray(l) && l.every(w => obj(w) && n(w.at) && day(w.day) && Array.isArray(w.ex) && w.ex.every(e => obj(e) && typeof e.name === 'string' && Array.isArray(e.sets) && e.sets.every(s => obj(s) && nn(s.kg) && nn(s.reps)))))
     && opt(d.activities, x => obj(x) && Object.entries(x).every(([k, l]) => day(k) && Array.isArray(l) && l.every(a => obj(a) && typeof a.name === 'string' && n(a.kcal) && n(a.min))))
     && opt(d.meals, l => Array.isArray(l) && l.every(m => obj(m) && typeof m.name === 'string' && Array.isArray(m.items) && m.items.every(i => obj(i) && n(i.amount) && obj(i.prod) && typeof i.prod.name === 'string')))
     && opt(d.recipes, l => Array.isArray(l) && l.every(r => obj(r) && typeof r.name === 'string' && n(r.kcal) && Array.isArray(r.ing) && Array.isArray(r.steps)));
 }
-if (typeof module !== 'undefined') module.exports = { num, cleanCode, fromOFF, lookup, portion, total, dayKey, addDays, validBackup, parseSteps, matchScore, burned, plain, habits, suggestions, combo, mealByTime, exHistory, better, done };
+if (typeof module !== 'undefined') module.exports = { num, cleanCode, fromOFF, lookup, portion, total, dayKey, addDays, validBackup, parseSteps, matchScore, burned, plain, habits, suggestions, combo, mealByTime, exHistory, better, done, needs };
