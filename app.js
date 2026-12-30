@@ -222,7 +222,9 @@ async function found(code) {
   const wait = h('p', {}, 'Product opzoeken…'); open('Barcode ' + code, wait);
   const live = () => wait.isConnected;
   try {
-    const r = await lookup(code); if (!live()) return;
+    // Antwoordt Open Food Facts traag, dan na 2,5 seconde het product uit de eigen lijst, als het daarin staat.
+    const slow = new Promise(ok => setTimeout(() => catByCode(code).then(l => l && ok({ local: l })), 2500));
+    const r = await Promise.race([lookup(code), slow]); if (!live()) return; if (r.local) return amountForm(r.local);
     const full = !r.missing && r.product.kcal !== null && r.product.name, own = full ? null : await catByCode(code); if (!live()) return; if (own) return amountForm(own);
     if (r.missing) return productForm({ code }, 'Dit product staat nog niet in Open Food Facts.');
     if (r.product.kcal === null || !r.product.name) return productForm(r.product, 'Dit product is gevonden, maar niet compleet. Vul aan wat ontbreekt.');
