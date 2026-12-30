@@ -114,17 +114,9 @@ function draw() {
     i.style.width = Math.min(100, t[k] / g * 100) + '%';
     return h('div', {}, n, h('div', { className: 'bar' }, i), h('b', {}, `${unk ? '≥ ' : ''}${fmt(t[k])} / ${fmt(g)} g`));
   }), btn('Alle voedingswaarden', dayLabel, 'more-nut'));
-  const today = dayKey(new Date()), end = day > addDays(today, -7) ? today : day;
-  const days = [...Array(7)].map((_, i) => addDays(end, i - 6)), kc = days.map(d => total(data.log[d] || []).kcal), max = Math.max(goal, ...kc);
-  $('week').className = 'week'; $('week').replaceChildren(...days.map((d, i) => {
-    const bar = h('i'); bar.style.height = kc[i] / max * 100 + '%';
-    const [y, m, dd] = d.split('-').map(Number);
-    const b = h('button', { type: 'button', className: d === day ? 'on' : '', onclick: () => { day = d; draw(); } }, h('span', { className: 'col' }, bar), h('span', {}, new Date(y, m - 1, dd).toLocaleDateString('nl-NL', { weekday: 'short' })));
-    b.setAttribute('aria-label', `${dayName(d)}, ${fmt(kc[i])} kcal`); return b;
-  }));
   $('log').replaceChildren(...MEALS.map((m, i) => {
     const l = list.filter(e => e.meal === m), add = btn('+', () => { scanDay = day; pick(m); }, 'add'), round = x => Math.round(x / 10) * 10; add.setAttribute('aria-label', 'Toevoegen aan ' + m.toLowerCase());
-    return h('section', { className: 'card' }, h('div', { className: 'row' }, mealArt(i), h('h3', {}, m, h('small', {}, l.length ? `${fmt(total(l).kcal)} kcal` : `Aanbevolen: ${fmt(round(goal * SHARE[i] * .85))} tot ${fmt(round(goal * SHARE[i] * 1.15))} kcal`)), add), ...l.map(e => entryRow(e)));
+    return h('section', { className: 'card' }, h('div', { className: 'row' }, mealArt(i), h('h3', {}, m, h('small', {}, l.length ? `${fmt(total(l).kcal)} kcal` : `Aanbevolen: ${fmt(round(goal * SHARE[i] * .85))} tot ${fmt(round(goal * SHARE[i] * 1.15))} kcal`)), add), ...l.map(e => entryRow(e)), l.length || !missed(m, day).length ? null : (y => btn(`Overnemen van ${before(day)}, ${fmt(total(y).kcal)} kcal`, () => copyMeal(m, day), 'copy'))(missed(m, day)));
   }));
   const addAct = btn('+', () => activityForm(), 'add'); addAct.setAttribute('aria-label', 'Activiteit toevoegen');
   const due = backupDue(data, Date.now()); $('remind').hidden = !due;
@@ -275,6 +267,16 @@ async function scan() {
   }
 }
 
+// ---------- maaltijd van de dag ervoor ----------
+const before = d => d === dayKey(new Date()) ? 'gisteren' : 'de dag ervoor';
+const missed = (meal, d) => { const now = new Set((data.log[d] || []).filter(e => e.meal === meal).map(e => e.prod.code)); return (data.log[addDays(d, -1)] || []).filter(e => e.meal === meal && !now.has(e.prod.code)); };
+function copyMeal(meal, d, after) {
+  const es = missed(meal, d).map(e => makeEntry(e.prod, e.amount, meal)), ids = es.map(e => e.id); (data.log[d] ||= []).push(...es);
+  for (const e of es) data.products[e.prod.code] = { ...clean(e.prod), ...data.products[e.prod.code], last: e.amount, used: Date.now() };
+  save(); after?.();
+  toast(`${es.length} ${es.length === 1 ? 'product' : 'producten'} overgenomen`, 'Ongedaan', () => { data.log[d] = data.log[d].filter(x => !ids.includes(x.id)); save(); after?.(); });
+}
+
 // ---------- merkproducten ----------
 // Uittreksel uit Open Food Facts; wordt pas opgehaald als je producten gaat kiezen.
 const CATALOG = 'data/producten.txt?v=20261230b', CATCACHE = 'lijst-20261230b'; // zelfde naam als D in sw.js
@@ -300,8 +302,9 @@ const BRANDS = ['Upfront', 'Albert Heijn', 'Lidl', 'XXL Nutrition', 'Monster Ene
 const link = (href, text) => h('a', { href, target: '_blank', rel: 'noopener' }, text);
 
 // ---------- producten kiezen ----------
-let pickTab = 'recent', sort = 'match', habit = new Map();
-const PTABS = [['voor', 'Voor jou'], ['recent', 'Recent'], ['favoriet', 'Favorieten'], ['toegevoegd', 'Toegevoegd'], ['merken', 'Merken'], ['basis', 'Basis'], ['drank', 'Dranken'], ['sport', 'Supplementen'], ['uit', 'Uit eten'], ['eigen', 'Eigen']];
+let pickTab = 'voor', sort = 'match', habit = new Map();
+const PTABS = [['voor', 'Voor jou'], ['favoriet', 'Favorieten'], ['merken', 'Merken'], ['meer', 'Meer']];
+const CATS = [['basis', 'Basis', 'Fruit, brood, vlees'], ['drank', 'Dranken', 'Koffie, sap, melk'], ['sport', 'Supplementen', 'Whey en repen'], ['uit', 'Uit eten', 'Friet, pizza'], ['eigen', 'Eigen', 'Zelf gemaakt']];
 const FOODMAP = Object.fromEntries(FOODS.map(f => [f.code, f]));
 // Basisproducten volgen de lijst in de app; alleen favoriet en laatste hoeveelheid komen uit de opslag.
 const known = p => FOODMAP[p.code] ? { ...p, ...FOODMAP[p.code] } : p;
@@ -309,15 +312,15 @@ const saved = () => Object.entries(data.products).map(([code, p]) => known({ ...
 const recents = l => [...l].sort((a, b) => (b.used || 0) - (a.used || 0));
 const defAmount = p => habit.get(p.code)?.amount ?? data.products[p.code]?.last ?? p.serving ?? (p.per === 1 ? 1 : 100);
 function pick(meal, start) {
-  pickMeal = meal; back = meal; const learn = () => { habit = habits(data.log, meal, scanDay); }; learn(); if (start) pickTab = start; else if (!$('dlg').open) { brand = null; pickTab = suggestions(habit).length ? 'voor' : 'recent'; }
+  pickMeal = meal; back = meal; const learn = () => { habit = habits(data.log, meal, scanDay); }; learn(); if (start) pickTab = start; else if (!$('dlg').open) { brand = null; pickTab = 'voor'; }
   let limit = 60, timer; loadCat().catch(() => {}).then(() => q.isConnected && show());
-  const list = h('div'), sum = h('div', { className: 'card sum' }), tabs = h('div', { className: 'tabs' }), q = h('input', { id: 'q', type: 'search', placeholder: 'Zoek een product', autocomplete: 'off', enterKeyHint: 'search' }); q.setAttribute('aria-label', 'Zoek een product');
+  const list = h('div'), sum = h('div', { className: 'sum' }), tabs = h('div', { className: 'tabs' }), q = h('input', { id: 'q', type: 'search', placeholder: 'Zoek een product', autocomplete: 'off', enterKeyHint: 'search' }); q.setAttribute('aria-label', 'Zoek een product');
   const sc = btn('', scan, 'scanb'); sc.setAttribute('aria-label', 'Scan barcode'); sc.append($('scan').querySelector('svg').cloneNode(true));
   const order = h('select', { id: 'sort' }, ...[['match', 'Beste resultaat'], ['naam', 'Naam'], ['weinig', 'Minste kcal'], ['eiwit', 'Meeste eiwit']].map(([v, t]) => h('option', { value: v }, t))); order.value = sort; order.setAttribute('aria-label', 'Sorteren');
   const here = () => (data.log[scanDay] || []).filter(e => e.meal === meal);
   const add = (p, a) => {
     const e = makeEntry(p, a, meal), l = data.log[scanDay] ||= []; l.push(e);
-    data.products[p.code] = { ...data.products[p.code], ...clean(p), last: a, used: Date.now() }; save(); learn(); head(); if (pickTab === 'voor' && !q.value.trim()) show();
+    data.products[p.code] = { ...data.products[p.code], ...clean(p), last: a, used: Date.now() }; save(); learn(); head();
     toast(`${p.name} toegevoegd`, 'Ongedaan', () => { data.log[scanDay] = data.log[scanDay].filter(x => x.id !== e.id); save(); if (q.isConnected) show(); });
   };
   const row = p => {
@@ -329,14 +332,13 @@ function pick(meal, start) {
   const sorted = (l, s) => sort === 'naam' ? [...l].sort((a, b) => a.name.localeCompare(b.name, 'nl')) : sort === 'weinig' ? [...l].sort((a, b) => a.kcal - b.kcal) : sort === 'eiwit' ? [...l].sort((a, b) => (b.p || 0) / (b.per || 100) * (b.per === 1 ? .003 : 1) - (a.p || 0) / (a.per || 100) * (a.per === 1 ? .003 : 1)) : s ? [...l].sort((a, b) => b.score - a.score || (a.rank ?? -1) - (b.rank ?? -1) || (b.used || 0) - (a.used || 0)) : l;
   const head = () => {
     const t = total(data.log[scanDay] || []), g = data.goals.kcal, bar = (v, m, c) => { const i = h('i'); i.style.width = Math.min(100, v / m * 100) + '%'; return h('div', { className: 'bar ' + c }, i); };
-    sum.replaceChildren(h('div', { className: 'row' }, h('b', { style: 'flex:1' }, dayName(scanDay)), h('span', {}, `${fmt(t.kcal)} / ${fmt(g)} kcal`)), bar(t.kcal, g, 'b-k'), h('div', { className: 'three' }, ...[['c', 'Koolh.'], ['p', 'Eiwit'], ['f', 'Vet']].map(([k, n]) => h('div', {}, n, bar(t[k], macroGoal(k), 'b-' + k), `${fmt(t[k])} / ${fmt(macroGoal(k))} g`))));
-    tabs.querySelector('[data-t=toegevoegd]')?.replaceChildren(`Toegevoegd${here().length ? ` (${here().length})` : ''}`);
+    sum.replaceChildren(h('span', {}, `${scanDay === dayKey(new Date()) ? '' : dayName(scanDay) + ' '}${fmt(t.kcal)} / ${fmt(g)} kcal`), bar(t.kcal, g, 'b-k'), here().length ? btn(`Toegevoegd (${here().length})`, () => { pickTab = 'toegevoegd'; q.value = ''; show(); }, 'txt') : '');
   };
   const show = () => {
     learn();
     const s = q.value.trim(), inBrand = pickTab === 'merken' && brand; q.placeholder = inBrand ? `Zoek bij ${brand}` : 'Zoek een product of merk';
-    const stored = saved(), empty = t => h('p', { className: 'empty' }, t); order.hidden = !s && ['toegevoegd', 'eigen', 'voor'].includes(pickTab) || pickTab === 'merken' && !brand && !s;
-    for (const b of tabs.children) { const on = (!s || inBrand) && b.dataset.t === pickTab; b.setAttribute('aria-pressed', on); if (on) tabs.scrollLeft = b.offsetLeft - tabs.offsetLeft - (tabs.clientWidth - b.offsetWidth) / 2; }
+    const stored = saved(), empty = t => h('p', { className: 'empty' }, t); order.hidden = !s && ['toegevoegd', 'eigen', 'voor', 'meer'].includes(pickTab) || pickTab === 'merken' && !brand && !s;
+    const cat1 = CATS.find(c => c[0] === pickTab); for (const b of tabs.children) b.setAttribute('aria-pressed', (!s || !!inBrand) && b.dataset.t === (cat1 ? 'meer' : pickTab));
     let l = [], none = '', extra = [];
     const chips = () => h('div', { className: 'chips brands' }, ...(brand ? [brand, 'Ander merk'] : BRANDS).map(b => { const x = btn(b, () => { brand = brand ? null : b; q.value = ''; limit = 60; show(); }); x.setAttribute('aria-pressed', brand === b); return x; }));
     const waiting = () => catErr ? h('div', {}, empty('Merkproducten laden lukt niet. Controleer je internet.'), btn('Opnieuw proberen', () => { loadCat().catch(() => {}).then(() => q.isConnected && show()); show(); })) : empty('Merkproducten laden…');
@@ -350,19 +352,25 @@ function pick(meal, start) {
       extra = (data.meals || []).filter(m => matchScore(m.name, '', s)).map(mealRow); if (!cat) extra.push(waiting()); none = `Niets gevonden voor ‘${s}’. Scan de barcode of vul het product zelf in.`;
     } else if (pickTab === 'voor') {
       l = suggestions(habit).slice(0, 25).map(x => known({ ...x.prod, ...data.products[x.code], code: x.code })); const c = combo(data.log, meal, scanDay);
-      if (c && !c.codes.some(k => habit.get(k)?.here) && !(data.meals || []).some(m => m.items.length === c.codes.length && m.items.every(i => c.codes.includes(i.prod.code)))) {
+      const y = missed(meal, scanDay); if (y.length) extra.push(h('div', { className: 'card combo' }, h('b', {}, `Bij ${meal.toLowerCase()} ${before(scanDay)}`), h('p', {}, y.map(e => `${e.name} (${amountText(e.prod, e.amount)})`).join(', ')), h('div', { className: 'acts' }, btn(`Overnemen, ${fmt(total(y).kcal)} kcal`, () => copyMeal(meal, scanDay, () => q.isConnected && show()), 'pri'))));
+      if (c && !c.codes.every(k => y.some(e => e.prod.code === k)) && !c.codes.some(k => habit.get(k)?.here) && !(data.meals || []).some(m => m.items.length === c.codes.length && m.items.every(i => c.codes.includes(i.prod.code)))) {
         const es = c.codes.map(k => { const x = habit.get(k); return makeEntry(x.prod, x.amount, meal); });
-        extra = [h('div', { className: 'card combo' }, h('b', {}, 'Dit eet je vaak samen'), h('p', {}, es.map(e => `${e.name} (${amountText(e.prod, e.amount)})`).join(', ')), h('small', {}, `${fmt(total(es).kcal)} kcal, ${c.n} keer in de afgelopen twee maanden`), h('div', { className: 'acts' }, btn('Alles toevoegen', () => { (data.log[scanDay] ||= []).push(...es); for (const e of es) data.products[e.prod.code] = { ...clean(e.prod), ...data.products[e.prod.code], last: e.amount, used: Date.now() }; save(); learn(); show(); toast(`${es.length} producten toegevoegd`, 'Ongedaan', () => { const ids = es.map(e => e.id); data.log[scanDay] = data.log[scanDay].filter(x => !ids.includes(x.id)); save(); learn(); if (q.isConnected) show(); }); }, 'pri'), btn('Bewaar als maaltijd', () => saveMeal(meal, es))))];
+        extra.push(h('div', { className: 'card combo' }, h('b', {}, 'Dit eet je vaak samen'), h('p', {}, es.map(e => `${e.name} (${amountText(e.prod, e.amount)})`).join(', ')), h('small', {}, `${fmt(total(es).kcal)} kcal, ${c.n} keer in de afgelopen twee maanden`), h('div', { className: 'acts' }, btn('Alles toevoegen', () => { (data.log[scanDay] ||= []).push(...es); for (const e of es) data.products[e.prod.code] = { ...clean(e.prod), ...data.products[e.prod.code], last: e.amount, used: Date.now() }; save(); learn(); show(); toast(`${es.length} producten toegevoegd`, 'Ongedaan', () => { const ids = es.map(e => e.id); data.log[scanDay] = data.log[scanDay].filter(x => !ids.includes(x.id)); save(); learn(); if (q.isConnected) show(); }); }, 'pri'), btn('Bewaar als maaltijd', () => saveMeal(meal, es)))));
       }
-      none = `Hier verschijnen vanzelf de producten die je vaker bij ${meal.toLowerCase()} eet, met je gebruikelijke hoeveelheid. Dat begint als je iets op twee dagen hebt toegevoegd.`;
-    } else if (pickTab === 'recent') { l = recents(stored.filter(p => p.last)).slice(0, 40); none = 'Wat je toevoegt, vind je hier de volgende keer terug.'; }
+      const now = new Set(l.map(p => p.code)), rec = recents(stored.filter(p => p.last && !now.has(p.code))).slice(0, 40);
+      if (l.length && rec.length) { extra.push(...l.map(row), h('h3', { className: 'sub' }, 'Recent')); l = rec; } else l = l.concat(rec);
+      none = 'Zoek hierboven een product of scan een barcode. De app onthoudt wat je vaak eet en zet dat hier klaar.';
+    } else if (pickTab === 'meer') {
+      extra = [h('div', { className: 'tiles two' }, ...CATS.map(([k, n, d]) => h('button', { type: 'button', className: 'tile', onclick: () => { pickTab = k; limit = 60; show(); } }, h('b', {}, n), h('small', {}, d))))];
+    }
     else if (pickTab === 'favoriet') { l = recents(stored.filter(p => p.fav)); none = 'Tik op de ster bij een product om er een favoriet van te maken.'; }
     else if (pickTab === 'toegevoegd') { const es = here(); list.replaceChildren(...(es.length ? [h('div', { className: 'card' }, ...es.map(entryRow)), btn('Bewaar als maaltijd', () => saveMeal(meal, es))] : [empty(`Je hebt nog niets toegevoegd aan ${meal.toLowerCase()}.`)])); return head(); }
     else if (pickTab === 'eigen') {
       l = recents(stored.filter(p => p.src === 'eigen')).concat((data.recipes || []).map(recProd)); const tile = (t, sub, fn) => h('button', { type: 'button', className: 'tile', onclick: fn }, h('b', {}, t), h('small', {}, sub));
       extra = [h('div', { className: 'tiles' }, tile('Product maken', 'Van het etiket', () => productForm({})), tile('Recept maken', 'Met ingrediënten', () => { recipeForm({ meal }); }), tile('Maaltijd maken', `Uit je ${meal.toLowerCase()}`, () => { const es = here(); es.length ? saveMeal(meal, es) : toast(`Voeg eerst producten toe aan ${meal.toLowerCase()}. Daarna kun je ze samen bewaren.`); })), ...(data.meals || []).map(mealRow)];
     } else l = FOODS.filter(f => f.cat === pickTab);
-    const all = sorted(l, s); list.replaceChildren(...extra, ...all.slice(0, limit).map(row), ...(all.length > limit ? [btn('Meer tonen', () => { limit += 60; show(); }, 'wide more')] : []));
+    if (cat1 && !s) extra.unshift(h('div', { className: 'chips brands' }, ...[cat1[1], 'Andere categorie'].map((n, i) => { const x = btn(n, () => { pickTab = 'meer'; show(); }); x.setAttribute('aria-pressed', !i); return x; })));
+    const all = pickTab === 'voor' && !s ? l : sorted(l, s); list.replaceChildren(...extra, ...all.slice(0, limit).map(row), ...(all.length > limit ? [btn('Meer tonen', () => { limit += 60; show(); }, 'wide more')] : []));
     if (!l.length && !extra.length) list.append(empty(none));
     if (s) list.append(h('div', { className: 'acts' }, btn('Scan barcode', scan, 'pri'), btn('Zelf invullen', () => productForm({ name: s }))));
     head();
@@ -503,10 +511,10 @@ const lastWeight = () => { const W = data.weight || {}; return W[Object.keys(W).
 const profileNeeds = (p, kg) => needs({ ...p, kg, age: new Date().getFullYear() - p.born });
 function drawCalc() {
   const p = data.profile, g = data.goals.kcal, kg = lastWeight(), now = p && kg ? profileNeeds(p, kg) : null, moved = now && p.kcal === g && Math.abs(now.kcal - g) >= 50;
-  $('calc').replaceChildren(h('div', { className: 'row' }, h('h3', {}, 'Kcal-calculator', h('small', {}, `Je dagdoel is nu ${fmt(g)} kcal`)), btn('Berekenen', calcForm, 'pri')),
+  $('calc').replaceChildren(h('div', { className: 'row' }, h('h3', {}, 'Kcal-calculator', h('small', {}, `Je dagdoel is nu ${fmt(g)} kcal`)), btn('Berekenen', () => calcForm(), 'pri')),
     h('p', { className: 'note' }, moved ? `Met je laatste gewicht kom je uit op ${fmt(now.kcal)} kcal per dag. Tik op Berekenen om dat te bekijken.` : 'Schat hoeveel kcal en eiwit je per dag nodig hebt.'));
 }
-function calcForm() {
+function calcForm(start) {
   const p = data.profile || {}, year = new Date().getFullYear(), pickOne = (label, id, opts, v) => { const s = h('select', { id }, ...opts.map(([k, t]) => h('option', { value: k }, t))); s.value = v; return h('label', {}, label, s); };
   const form = h('div', {}, h('div', { className: 'g2' }, pickOne('Geslacht', 'cs', [['', 'Kies'], ['man', 'Man'], ['vrouw', 'Vrouw']], p.sex || ''), numField('Geboortejaar', 'cb', p.born), numField('Lengte (cm)', 'cl', p.cm), numField('Gewicht (kg)', 'cw', lastWeight())),
     pickOne('Hoeveel beweeg je?', 'ca', ACT, p.act || 1.375), pickOne('Wat is je doel?', 'cg', AIM, p.goal || 'blijf'), h('label', { className: 'check' }, h('input', { type: 'checkbox', id: 'ck', checked: !!p.strength }), 'Ik doe aan krachttraining'));
@@ -535,7 +543,7 @@ function calcForm() {
       h('p', { className: 'note' }, `Dit vervangt je huidige doelen.${data.goals.addBurn ? ' Verbrande kcal optellen gaat uit, want je sport zit al in deze berekening.' : ' Je sport zit al in deze berekening, dus verbrande kcal worden niet nog eens opgeteld.'} Een nieuw gewicht komt ook in je gewichtsverloop.`));
   };
   form.oninput = calc; // geen onchange: die ververst de knop precies terwijl je erop tikt
-  open('Kcal-calculator', form, out, h('details', {}, h('summary', {}, 'Hoe wordt dit berekend?'), h('ol', {}, ...[
+  open(start === true ? 'Welkom' : 'Kcal-calculator', ...(start === true ? [h('p', {}, 'Vul je gegevens in, dan rekent de app uit hoeveel je per dag nodig hebt. Je kunt dit later altijd aanpassen.'), h('div', { className: 'acts' }, btn('Overslaan', shut), btn('Ik heb een back-up', () => $('settings').onclick()))] : []), form, out, h('details', {}, h('summary', {}, 'Hoe wordt dit berekend?'), h('ol', {}, ...[
     'Je verbruik in rust: 10 × gewicht + 6,25 × lengte − 5 × leeftijd, en dan + 5 voor een man of − 161 voor een vrouw. Dit is de formule van Mifflin-St Jeor. Die kent alleen man en vrouw.',
     'Dat getal gaat maal een factor voor beweging, van 1,2 (weinig) tot 1,9 (zwaar werk of topsport).',
     'Bij afvallen gaat er 15% af, met hooguit 500 kcal. Bij aankomen komt er 10% bij, met hooguit 300 kcal.',
@@ -684,6 +692,8 @@ async function fillOld() {
   save(!$('dlg').open);
 }
 draw();
+// Alleen als er op dit toestel nog nooit iets is opgeslagen.
+if (!broken && localStorage.getItem(KEY) === null) { calcForm(true); onShut = () => { data.started = true; save(); }; }
 if (!broken) setTimeout(() => fillOld().catch(() => {}), 1500);
 if (broken) toast('Je opgeslagen gegevens zijn onleesbaar. Zet een back-up terug via Instellingen.');
 navigator.storage?.persist?.().catch(() => {}); // vraag de browser om de gegevens niet zelf op te ruimen
