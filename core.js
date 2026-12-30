@@ -132,16 +132,28 @@ function needs({ sex, age, cm, kg, act, goal, strength }) {
   return { rest: r(rest), use: r(use), kcal, p, c, f, thin, floored: want < floor - 5, week: (kcal - use) * 7 / 7700 };
 }
 
+// Weekoverzicht, maandag tot en met zondag. Vandaag telt nog niet mee in de gemiddelden, want die dag is niet af.
+const monday = key => { const [y, m, d] = key.split('-').map(Number); return addDays(key, -((new Date(y, m - 1, d).getDay() + 6) % 7)); };
+function weekStats(data, start, today) {
+  const days = [...Array(7)].map((_, i) => { const day = addDays(start, i), l = data.log[day] || []; return { day, n: l.length, ...total(l) }; }), full = days.filter(d => d.n && d.day < today);
+  const avg = k => full.length ? full.reduce((a, d) => a + d[k], 0) / full.length : null;
+  const kg = from => { const v = [...Array(7)].map((_, i) => data.weight?.[addDays(from, i)]).filter(x => x > 0); return v.length ? v.reduce((a, b) => a + b) / v.length : null; };
+  return { days, count: full.length, kcal: avg('kcal'), p: avg('p'), kg: kg(start), kgBefore: kg(addDays(start, -7)) };
+}
+// Herinner aan een back-up zodra er op drie dagen iets is ingevuld en de laatste ouder is dan twee weken.
+const backupDue = (data, now) => Object.values(data.log).filter(l => l.length).length >= 3 && now - (data.backupAt || 0) > 14 * 864e5 && now > (data.backupLater || 0);
+
 function validBackup(d) {
   const obj = x => !!x && typeof x === 'object' && !Array.isArray(x), n = x => typeof x === 'number' && Number.isFinite(x), nn = x => x === null || x === undefined || n(x);
   const day = k => /^\d{4}-\d\d-\d\d$/.test(k), opt = (x, f) => x === undefined || f(x), days = x => obj(x) && Object.entries(x).every(([k, v]) => day(k) && n(v));
   return obj(d) && obj(d.goals) && n(d.goals.kcal) && obj(d.products) && Object.values(d.products).every(p => obj(p) && typeof p.name === 'string') && obj(d.log)
     && Object.entries(d.log).every(([k, l]) => day(k) && Array.isArray(l) && l.every(e => obj(e) && typeof e.name === 'string' && n(e.kcal) && obj(e.prod)))
     && opt(d.profile, p => obj(p) && ['man', 'vrouw'].includes(p.sex) && [p.born, p.cm, p.act].every(n))
+    && opt(d.backupAt, n) && opt(d.backupLater, n)
     && opt(d.water, days) && opt(d.steps, days) && opt(d.weight, days)
     && opt(d.workouts, l => Array.isArray(l) && l.every(w => obj(w) && n(w.at) && day(w.day) && Array.isArray(w.ex) && w.ex.every(e => obj(e) && typeof e.name === 'string' && Array.isArray(e.sets) && e.sets.every(s => obj(s) && nn(s.kg) && nn(s.reps)))))
     && opt(d.activities, x => obj(x) && Object.entries(x).every(([k, l]) => day(k) && Array.isArray(l) && l.every(a => obj(a) && typeof a.name === 'string' && n(a.kcal) && n(a.min))))
     && opt(d.meals, l => Array.isArray(l) && l.every(m => obj(m) && typeof m.name === 'string' && Array.isArray(m.items) && m.items.every(i => obj(i) && n(i.amount) && obj(i.prod) && typeof i.prod.name === 'string')))
     && opt(d.recipes, l => Array.isArray(l) && l.every(r => obj(r) && typeof r.name === 'string' && n(r.kcal) && Array.isArray(r.ing) && Array.isArray(r.steps)));
 }
-if (typeof module !== 'undefined') module.exports = { num, cleanCode, fromOFF, lookup, portion, total, dayKey, addDays, validBackup, parseSteps, matchScore, burned, plain, habits, suggestions, combo, mealByTime, exHistory, better, done, needs };
+if (typeof module !== 'undefined') module.exports = { num, cleanCode, fromOFF, lookup, portion, total, dayKey, addDays, validBackup, parseSteps, matchScore, burned, plain, habits, suggestions, combo, mealByTime, exHistory, better, done, needs, monday, weekStats, backupDue };

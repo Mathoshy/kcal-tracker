@@ -114,6 +114,8 @@ function draw() {
     return h('section', { className: 'card' }, h('div', { className: 'row' }, mealArt(i), h('h3', {}, m, h('small', {}, l.length ? `${fmt(total(l).kcal)} kcal` : `Aanbevolen: ${fmt(round(goal * SHARE[i] * .85))} tot ${fmt(round(goal * SHARE[i] * 1.15))} kcal`)), add), ...l.map(e => entryRow(e)));
   }));
   const addAct = btn('+', () => activityForm(), 'add'); addAct.setAttribute('aria-label', 'Activiteit toevoegen');
+  const due = backupDue(data, Date.now()); $('remind').hidden = !due;
+  $('remind').replaceChildren(...(due ? [h('h3', {}, 'Bewaar een back-up'), h('p', { className: 'note' }, `${data.backupAt ? 'Je laatste back-up is ouder dan twee weken.' : 'Je hebt nog geen back-up.'} Alles staat alleen op dit apparaat. Kies bij het bewaren bijvoorbeeld Bestanden en dan iCloud Drive.`), h('div', { className: 'acts' }, btn('Back-up bewaren', backup, 'pri'), btn('Later', () => { data.backupLater = Date.now() + 7 * 864e5; save(); }))] : []));
   $('acts').replaceChildren(h('div', { className: 'row' }, h('h3', {}, 'Activiteiten', h('small', {}, `${fmt(burn)} kcal verbrand${acts.length && data.goals.addBurn ? ', opgeteld bij je dagdoel' : ''}`)), addAct), ...acts.map(x =>
     h('div', { className: 'item' }, h('span', {}, h('b', {}, x.name), h('small', {}, `${fmt(x.min)} minuten`)), h('span', { className: 'kc' }, fmt(x.kcal)), btn('Wis', () => { const d = day, old = data.activities[d]; data.activities[d] = old.filter(o => o !== x); save(); toast('Activiteit gewist', 'Terugzetten', () => { data.activities[d] = old; save(); }); }, 'txt'))));
   const w = data.water?.[day] || 0;
@@ -523,8 +525,21 @@ function calcForm() {
     'Eiwit is 1,6 gram per kilo bij krachttraining, 1,2 bij afvallen en anders 0,83. Vet is 30% van je kcal en de rest is koolhydraten.'].map(t => h('li', {}, t)))),
     h('p', { className: 'note' }, 'Dit is een schatting. Kijk na een paar weken naar je gewicht en pas je doel zo nodig aan. Ben je zwanger, geef je borstvoeding, heb je een eetstoornis (gehad) of een ziekte, gebruik dit dan niet zonder je huisarts of diëtist.')); calc();
 }
+// ---------- weekoverzicht ----------
+let weekFrom = null;
+function drawWeek() {
+  const today = dayKey(new Date()), cur = monday(today), from = weekFrom ||= cur, w = weekStats(data, from, today), goal = data.goals.kcal, max = Math.max(goal * 1.15, ...w.days.map(d => d.kcal)), first = Object.keys(data.log).filter(k => data.log[k].length).sort()[0];
+  const nav = (t, label, to, off) => { const b = btn(t, () => { weekFrom = to; drawWeek(); }, 'nav'); b.setAttribute('aria-label', label); b.disabled = off; return b; };
+  const bars = w.days.map(d => { const i = h('i'); i.style.height = d.kcal / max * 100 + '%'; const [y, m, dd] = d.day.split('-').map(Number), b = h('button', { type: 'button', className: d.day === today ? 'on' : '', disabled: d.day > today, onclick: () => { tab = 'dagboek'; day = d.day; draw(); scrollTo(0, 0); } }, h('span', { className: 'col' }, i), h('span', {}, new Date(y, m - 1, dd).toLocaleDateString('nl-NL', { weekday: 'short' })), h('small', {}, d.n ? fmt(d.kcal) : '–')); b.setAttribute('aria-label', `${dayName(d.day)}, ${d.n ? fmt(d.kcal) + ' kcal' : 'niets ingevuld'}`); return b; });
+  const line = h('span', { className: 'goal' }); line.style.setProperty('--at', goal / max);
+  const stat = (v, t, sub) => h('div', {}, h('small', {}, t), h('b', {}, v), h('small', {}, sub)), dk = w.kg && w.kgBefore ? w.kg - w.kgBefore : null;
+  $('weekly').replaceChildren(h('div', { className: 'row' }, h('h3', {}, 'Weekoverzicht', h('small', {}, from === cur ? 'Deze week' : `${shortDate(from)} t/m ${shortDate(addDays(from, 6))}`)), nav('‹', 'Vorige week', addDays(from, -7), !first || from <= first), nav('›', 'Volgende week', addDays(from, 7), from >= cur)),
+    h('div', { className: 'week kcal' }, ...bars, line), h('p', { className: 'note' }, `De streep is je dagdoel van ${fmt(goal)} kcal. Tik op een dag om die te openen.`),
+    h('div', { className: 'three stats' }, stat(w.kcal === null ? '–' : fmt(w.kcal), 'Kcal per dag', `doel ${fmt(goal)}`), stat(w.p === null ? '–' : `${fmt(w.p)} g`, 'Eiwit per dag', `doel ${fmt(macroGoal('p'))} g`), stat(w.kg ? `${fmt(w.kg, 1)} kg` : '–', 'Gewicht', dk === null ? 'gemiddeld' : Math.abs(dk) < .05 ? 'gelijk aan vorige week' : `${dk > 0 ? '+' : '−'}${fmt(Math.abs(dk), 1)} kg sinds vorige week`)),
+    h('p', { className: 'note' }, w.count ? `Gemiddeld over ${w.count} ingevulde ${w.count === 1 ? 'dag' : 'dagen'}${from === cur ? ', vandaag telt nog niet mee' : ''}.` : from === cur ? 'Het gemiddelde verschijnt zodra er een hele dag is ingevuld.' : 'In deze week is niets ingevuld.'));
+}
 function drawProgress() {
-  drawCalc();
+  drawCalc(); drawWeek();
   const today = dayKey(new Date()), W = data.weight || {}, all = Object.keys(W).sort().map(k => [k, W[k]]), from = range ? addDays(today, -range) : '', pts = all.filter(p => p[0] >= from);
   const diff = pts.length > 1 ? pts[pts.length - 1][1] - pts[0][1] : null;
   $('weight').replaceChildren(h('div', { className: 'row' }, h('h3', {}, 'Gewicht'), btn('Invullen', weightForm, 'pri')),
@@ -598,11 +613,12 @@ const toB64 = buf => { const a = new Uint8Array(buf); let s = ''; for (let i = 0
 const fromB64 = t => Uint8Array.from(atob(t), c => c.charCodeAt(0)).buffer;
 async function backup() {
   let photos = [], lost = false; try { photos = (await allPhotos()).map(({ buf, ...p }) => ({ ...p, b64: toB64(buf) })); } catch { lost = true; }
-  const file = new File([JSON.stringify({ ...data, photos })], `kcal-tracker-${dayKey(new Date())}.json`, { type: 'application/json' });
-  const download = () => { const u = URL.createObjectURL(file); h('a', { href: u, download: file.name }).click(); setTimeout(() => URL.revokeObjectURL(u), 10000); };
+  const now = Date.now(), made = () => { data.backupAt = now; delete data.backupLater; save(); };
+  const file = new File([JSON.stringify({ ...data, backupAt: now, photos })], `kcal-tracker-${dayKey(new Date())}.json`, { type: 'application/json' });
+  const download = () => { const u = URL.createObjectURL(file); h('a', { href: u, download: file.name }).click(); setTimeout(() => URL.revokeObjectURL(u), 10000); made(); };
   const give = async () => {
     if (!(matchMedia('(pointer:coarse)').matches && navigator.canShare?.({ files: [file] }))) return download();
-    try { await navigator.share({ files: [file] }); } catch (e) { if (e.name === 'NotAllowedError') toast('Je back-up is klaar.', 'Bewaren', give); else if (e.name !== 'AbortError') download(); }
+    try { await navigator.share({ files: [file] }); made(); } catch (e) { if (e.name === 'NotAllowedError') toast('Je back-up is klaar.', 'Bewaren', give); else if (e.name !== 'AbortError') download(); }
   };
   await give(); if (lost) toast("Let op: je foto's zitten niet in deze back-up.");
 }
@@ -626,7 +642,7 @@ $('settings').onclick = () => {
       data.goals = { kcal, p: num($('gp').value) || null, c: num($('gc').value) || null, f: num($('gf').value) || null, steps: parseSteps($('gs').value) || 8000, addBurn: $('gb').checked }; save(); shut();
     }, 'pri')),
     h('h3', { style: 'margin-top:28px' }, 'Back-up'), h('p', { className: 'note' }, 'Alles staat alleen op dit apparaat, ook je foto\'s. Verwijder je de app of de browsergegevens, dan is het weg. Een back-up bevat alles, dus bewaar hem op een privéplek. Alleen de gescande barcode gaat naar Open Food Facts.'),
-    btn('Back-up bewaren', backup), h('label', {}, 'Back-up terugzetten', imp), h('h3', {}, 'Slimmer door gebruik'), h('p', { className: 'note' }, 'De app leert van je dagboek wat je bij welke maaltijd eet en hoeveel. Dat gebeurt alleen op dit apparaat.'), h('h3', {}, 'Bronnen'), h('p', { className: 'note' }, 'Merkproducten bevatten gegevens van ', link('https://nl.openfoodfacts.org', 'Open Food Facts'), ', beschikbaar onder de ', link('https://opendatacommons.org/licenses/odbl/1-0/', 'Open Database License'), '. Basisproducten komen uit ', link('https://fdc.nal.usda.gov', 'USDA FoodData Central'), '.'));
+    h('p', { className: 'note' }, data.backupAt ? `Laatste back-up: ${dayName(dayKey(new Date(data.backupAt))).toLowerCase()}. De app herinnert je er elke twee weken aan.` : 'Je hebt nog geen back-up gemaakt.'), btn('Back-up bewaren', backup), h('label', {}, 'Back-up terugzetten', imp), h('h3', {}, 'Slimmer door gebruik'), h('p', { className: 'note' }, 'De app leert van je dagboek wat je bij welke maaltijd eet en hoeveel. Dat gebeurt alleen op dit apparaat.'), h('h3', {}, 'Bronnen'), h('p', { className: 'note' }, 'Merkproducten bevatten gegevens van ', link('https://nl.openfoodfacts.org', 'Open Food Facts'), ', beschikbaar onder de ', link('https://opendatacommons.org/licenses/odbl/1-0/', 'Open Database License'), '. Basisproducten komen uit ', link('https://fdc.nal.usda.gov', 'USDA FoodData Central'), '.'));
 };
 
 // Na middernacht weer op de juiste dag beginnen.
@@ -635,5 +651,6 @@ let seen = dayKey(new Date());
 document.addEventListener('visibilitychange', () => { const n = dayKey(new Date()); if (!document.hidden && n !== seen) { if (day === seen && !$('dlg').open) day = n; seen = n; draw(); } });
 draw();
 if (broken) toast('Je opgeslagen gegevens zijn onleesbaar. Zet een back-up terug via Instellingen.');
+navigator.storage?.persist?.().catch(() => {}); // vraag de browser om de gegevens niet zelf op te ruimen
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 }
