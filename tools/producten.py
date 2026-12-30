@@ -1,7 +1,7 @@
 """Maakt data/producten.txt uit de CSV-export van Open Food Facts (ODbL).
 
 Gebruik: curl -sSL https://static.openfoodfacts.org/data/en.openfoodfacts.org.products.csv.gz | gzip -dc | python3 tools/producten.py data/producten.txt
-Kolommen: code, naam, merk, eenheid, kcal, eiwit, koolhydraten, vet, vezels (per 100), portie, verpakking, extra zoekwoord. Meest gescand eerst.
+Kolommen: code, naam, merk, eenheid, kcal, eiwit, koolhydraten, vet, vezels (per 100), portie, verpakking, extra zoekwoord, verzadigd vet, suikers, zout. Leeg is onbekend. Meest gescand eerst.
 """
 import html, re, sys, unicodedata, collections
 
@@ -65,17 +65,24 @@ def convert(r):
     if brand and plain(name).startswith(plain(brand) + ' '): name = name[len(brand):].strip(' -,') or name
     qty = (r['quantity'] + ' ' + r['serving_size']).lower()
     unit = 'ml' if re.search(r'\d\s*(ml|cl|dl|l|liter|litre)\b', qty) and not re.search(r'\d\s*(g|gr|gram|kg)\b', qty) else 'g'
+    if brand == 'Monster Energy': unit = 'ml'
     serving, pack = number(r['serving_quantity']), number(r['product_quantity'])
     serving = serving if serving and 1 <= serving <= 1000 else None; pack = pack if pack and 5 <= pack <= 5000 else None
     # Een 'portie' die een heel pak van een halve kilo of meer is, is geen portie.
     if serving and serving == pack and serving >= (1000 if unit == 'ml' else 500): serving = None
+    sf, su, z, na = (number(r[k + '_100g']) for k in ('saturated-fat', 'sugars', 'salt', 'sodium'))
+    if z is None and na is not None: z = na * 2.5
+    # Een deel kan niet groter zijn dan het geheel; dan is de waarde onbruikbaar.
+    if sf is not None and sf > f + .2: sf = None
+    if su is not None and su > c + .2: su = None
+    if z is not None and z > 100: z = None
     # In Europa is de koolhydraatwaarde op het etiket al zonder vezels.
-    row = [code, name[:90].replace('\t', ' '), brand[:40].replace('\t', ' '), 'm' if unit == 'ml' else '', f'{kcal:.0f}', show(p), show(c), show(f), show(v), show(serving), show(pack), extra]
+    row = [code, name[:90].replace('\t', ' '), brand[:40].replace('\t', ' '), 'm' if unit == 'ml' else '', f'{kcal:.0f}', show(p), show(c), show(f), show(v), show(serving), show(pack), extra, show(sf), show(su), '' if z is None else f'{round(z, 2):g}']
     return number(r['unique_scans_n']) or 0, number(r['completeness']) or 0, row
 
 def main(out):
     head = sys.stdin.buffer.readline().decode().rstrip('\n').split('\t'); ix = {c: i for i, c in enumerate(head)}
-    need = 'code product_name brands quantity product_quantity serving_size serving_quantity countries_tags categories_tags unique_scans_n completeness energy-kj_100g energy-kcal_100g energy_100g fat_100g carbohydrates_100g fiber_100g proteins_100g'.split()
+    need = 'code product_name brands quantity product_quantity serving_size serving_quantity countries_tags categories_tags unique_scans_n completeness energy-kj_100g energy-kcal_100g energy_100g fat_100g carbohydrates_100g fiber_100g proteins_100g saturated-fat_100g sugars_100g salt_100g sodium_100g'.split()
     keys = [b'netherlands'] + [b.encode() for b in BRANDS]; rows = {}
     for line in sys.stdin.buffer:
         if line[:2] != b'87' and not any(k in line.lower() for k in keys): continue

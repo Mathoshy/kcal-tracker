@@ -1,5 +1,5 @@
 // Rekenwerk en productgegevens, zonder scherm. Ook te gebruiken vanuit Node (zie tests).
-const NUT = ['kcal', 'p', 'c', 'f', 'v']; // v = vezels
+const NUT = ['kcal', 'p', 'c', 'f', 'v', 'sf', 'su', 'z']; // v = vezels, sf = verzadigd vet, su = suikers, z = zout
 const OFF = 'https://world.openfoodfacts.org';
 
 const num = v => {
@@ -26,12 +26,13 @@ function fromOFF(code, p) {
   const kj = get('energy-kj') ?? num(n.energy_100g);
   const kcal = get('energy-kcal') ?? (kj === null ? null : Math.round(kj / 4.184));
   const ml = p.product_quantity_unit === 'ml' || set?.per === '100ml' || p.nutrition_data_per === '100ml' || /\d\s*(ml|cl|l)\b/i.test(p.quantity || '');
-  const pos = v => num(v) || null;
+  const pos = v => num(v) || null, f = get('fat'), c = get('carbohydrates'), sf = get('saturated-fat'), su = get('sugars'), na = get('sodium');
+  const part = (x, whole) => x === null || (whole !== null && x > whole + .2) ? null : x; // een deel kan niet groter zijn dan het geheel
   return {
     code, src: 'off', name: p.product_name_nl || p.product_name || p.generic_name || '',
     brand: Array.isArray(p.brands) ? p.brands.join(', ') : p.brands || '',
     unit: ml ? 'ml' : 'g', serving: pos(p.serving_quantity), pack: pos(p.product_quantity),
-    kcal, p: get('proteins'), c: get('carbohydrates'), f: get('fat'), v: get('fiber')
+    kcal, p: get('proteins'), c, f, v: get('fiber'), sf: part(sf, f), su: part(su, c), z: get('salt') ?? (na === null ? null : na * 2.5)
   };
 }
 
@@ -50,6 +51,18 @@ async function lookup(code, fetcher = fetch) {
 
 const portion = (prod, amount) => Object.fromEntries(NUT.map(k => [k, prod[k] === null || prod[k] === undefined ? null : prod[k] * amount / (prod.per || 100)]));
 const total = list => Object.fromEntries(NUT.map(k => [k, list.reduce((a, e) => a + (e[k] || 0), 0)]));
+// Telt een lijst op zoals op een etiket. Wat ontbreekt telt niet als 0: missing zegt van hoeveel producten de waarde onbekend is.
+const has = x => typeof x === 'number';
+const part = (e, k) => k === 'uf' ? (has(e.f) && has(part(e, 'sf')) ? Math.max(0, e.f - part(e, 'sf')) : null) : has(e[k]) ? e[k] : k === 'sf' && e.f === 0 || k === 'su' && e.c === 0 ? 0 : null;
+const label = list => Object.fromEntries([...NUT, 'uf'].map(k => { const v = list.map(e => part(e, k)), ok = v.filter(has); return [k, { sum: ok.length ? ok.reduce((a, b) => a + b, 0) : null, missing: v.length - ok.length }]; }));
+// Vult verzadigd vet, suikers, zout en vezels aan bij een ouder opgeslagen product, alleen als het echt hetzelfde product is. Bestaande waarden blijven staan.
+const EXTRA = ['v', 'sf', 'su', 'z'];
+const lacks = p => p.sf === undefined || p.su === undefined || p.z === undefined;
+function enrich(prod, src) {
+  const near = (a, b, d) => !has(a) || !has(b) || Math.abs(a - b) <= d;
+  const same = src && near(prod.kcal, src.kcal, 5 + prod.kcal * .03) && near(prod.f, src.f, .6) && near(prod.c, src.c, 1.1) && (prod.per || 100) === (src.per || 100);
+  return { ...prod, ...Object.fromEntries(EXTRA.map(k => [k, prod[k] ?? (same ? src[k] ?? null : null)])) };
+}
 const dayKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const addDays = (key, n) => { const [y, m, d] = key.split('-').map(Number); return dayKey(new Date(y, m - 1, d + n)); };
 
@@ -156,4 +169,4 @@ function validBackup(d) {
     && opt(d.meals, l => Array.isArray(l) && l.every(m => obj(m) && typeof m.name === 'string' && Array.isArray(m.items) && m.items.every(i => obj(i) && n(i.amount) && obj(i.prod) && typeof i.prod.name === 'string')))
     && opt(d.recipes, l => Array.isArray(l) && l.every(r => obj(r) && typeof r.name === 'string' && n(r.kcal) && Array.isArray(r.ing) && Array.isArray(r.steps)));
 }
-if (typeof module !== 'undefined') module.exports = { num, cleanCode, fromOFF, lookup, portion, total, dayKey, addDays, validBackup, parseSteps, matchScore, burned, plain, habits, suggestions, combo, mealByTime, exHistory, better, done, needs, monday, weekStats, backupDue };
+if (typeof module !== 'undefined') module.exports = { num, cleanCode, fromOFF, lookup, portion, total, dayKey, addDays, validBackup, parseSteps, matchScore, burned, plain, habits, suggestions, combo, mealByTime, exHistory, better, done, needs, label, enrich, lacks, monday, weekStats, backupDue };

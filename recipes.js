@@ -1,11 +1,11 @@
 // Eigen recepten van deze app. De voedingswaarden worden berekend uit gemiddelde waarden per 100 g en zijn dus schattingen.
-const FOOD = { // [kcal, eiwit, koolhydraten, vet] per 100 g of ml
-  'havermout': [370, 13, 59, 7], 'halfvolle melk': [47, 3.5, 4.8, 1.5], 'magere kwark': [55, 9.5, 3.8, .2], 'banaan': [95, 1.1, 20.5, .3], 'blauwe bessen': [50, .7, 10, .5],
-  'ei': [137, 12.5, .5, 9.5], 'volkorenbrood': [235, 11, 39, 3], 'kipfilet': [110, 23, 0, 1.7], 'zilvervliesrijst (droog)': [350, 7.5, 73, 2.5], 'broccoli': [30, 3, 2.5, .4], 'olijfolie': [884, 0, 0, 100],
-  'volkorenpasta (droog)': [345, 13, 63, 2.5], 'tomatenblokjes': [22, 1.1, 3.5, .2], 'mager rundergehakt': [160, 20, 0, 9], 'ui': [38, 1.1, 7, .1], 'kikkererwten (uitgelekt)': [120, 7, 16, 2.5], 'feta': [265, 16, 1, 22],
-  'komkommer': [13, .7, 1.5, .1], 'tomaat': [20, .8, 3, .3], 'zalmfilet': [205, 20, 0, 14], 'aardappelen': [80, 2, 17, .1], 'sperziebonen': [28, 1.9, 3.5, .2], 'tonijn op water (uitgelekt)': [110, 25, 0, 1],
-  'avocado': [190, 2, 2, 19], 'hummus': [290, 7, 11, 23], 'wortel': [35, .7, 7, .2], 'appel': [55, .3, 12, .2], 'pindakaas': [620, 23, 13, 51], 'ongezouten noten': [640, 18, 10, 57], 'honing': [320, .4, 80, 0],
-  'volkoren tortilla': [300, 9, 48, 7], 'zwarte bonen (uitgelekt)': [115, 7.5, 15, .7], 'paprika': [28, 1, 5, .2], 'rode linzen (droog)': [325, 24, 50, 1.5], 'light kokosmelk': [75, .8, 2, 7], 'spinazie': [20, 2.5, 1, .4], 'hüttenkäse': [90, 12, 2.5, 3.5]
+const FOOD = { // [kcal, eiwit, koolhydraten, vet, vezels, verzadigd vet, suikers, zout] per 100 g of ml
+  'havermout': [370, 13, 59, 7, 10.1, 1.19, 1, 0.01], 'halfvolle melk': [47, 3.5, 4.8, 1.5, 0, 0.95, 4.8, 0.12], 'magere kwark': [55, 9.5, 3.8, .2, 0, 0.06, 3.2, 0.09], 'banaan': [95, 1.1, 20.5, .3, 2.6, 0.1, 12.2, 0], 'blauwe bessen': [50, .7, 10, .5, 2.4, 0.04, 10, 0],
+  'ei': [137, 12.5, .5, 9.5, 0, 3.12, 0.4, 0.35], 'volkorenbrood': [235, 11, 39, 3, 6, 0.62, 4.3, 1.14], 'kipfilet': [110, 23, 0, 1.7, 0, 0.31, 0, 0.43], 'zilvervliesrijst (droog)': [350, 7.5, 73, 2.5, 3.6, 0.46, 0.7, 0.01], 'broccoli': [30, 3, 2.5, .4, 2.6, 0.12, 1.7, 0.08], 'olijfolie': [884, 0, 0, 100, 0, 13.81, 0, 0.01],
+  'volkorenpasta (droog)': [345, 13, 63, 2.5, 9.2, 0.37, 2.7, 0.01], 'tomatenblokjes': [22, 1.1, 3.5, .2, 1.9, 0.03, 2.5, 0.29], 'mager rundergehakt': [160, 20, 0, 9, 0, 3.52, 0, 0.22], 'ui': [38, 1.1, 7, .1, 1.7, 0.04, 4.2, 0.01], 'kikkererwten (uitgelekt)': [120, 7, 16, 2.5, 6.4, 0.19, 4, 0.61], 'feta': [265, 16, 1, 22, 0, 13.62, 0, 2.85],
+  'komkommer': [13, .7, 1.5, .1, 0.5, 0.03, 1.5, 0.01], 'tomaat': [20, .8, 3, .3, 1.2, 0.04, 2.6, 0.01], 'zalmfilet': [205, 20, 0, 14, 0, 3.18, 0, 0.15], 'aardappelen': [80, 2, 17, .1, 1.8, 0.03, 0.9, 0.01], 'sperziebonen': [28, 1.9, 3.5, .2, 3.2, 0.05, 3.5, 0], 'tonijn op water (uitgelekt)': [110, 25, 0, 1, 0, 0.22, 0, 0.62],
+  'avocado': [190, 2, 2, 19, 6.7, 2.76, 0.7, 0.02], 'hummus': [290, 7, 11, 23, 5.5, 3.31, 0.6, 1.06], 'wortel': [35, .7, 7, .2, 2.8, 0.03, 4.7, 0.17], 'appel': [55, .3, 12, .2, 2.4, 0.03, 10.4, 0], 'pindakaas': [620, 23, 13, 51, 5, 10.25, 10.5, 0.04], 'ongezouten noten': [640, 18, 10, 57, 12.5, 4.34, 4.3, 0], 'honing': [320, .4, 80, 0, 0.2, 0, 80, 0.01],
+  'volkoren tortilla': [300, 9, 48, 7, 6, 1.13, 2.7, 1.85], 'zwarte bonen (uitgelekt)': [115, 7.5, 15, .7, 6.9, 0.18, 0.2, 0.96], 'paprika': [28, 1, 5, .2, 2.1, 0.04, 4.2, 0.01], 'rode linzen (droog)': [325, 24, 50, 1.5, 10.7, 0.22, 2, 0.01], 'light kokosmelk': [75, .8, 2, 7, 0, 6.21, 1.5, 0.04], 'spinazie': [20, 2.5, 1, .4, 2.2, 0.06, 0.4, 0.2], 'hüttenkäse': [90, 12, 2.5, 3.5, 0, 1.9, 2.5, 0.77]
 };
 // Ingrediënten: [naam, gram, eventuele huishoudmaat]. Alles voor `n` porties.
 const RECIPES = [
@@ -23,7 +23,7 @@ const RECIPES = [
   { id: 'r12', name: 'Kwark met noten en honing', meal: 'Tussendoor', n: 1, ing: [['magere kwark', 200], ['ongezouten noten', 15], ['honing', 7, '1 theelepel']], steps: ['Schep de kwark in een kom.', 'Hak de noten grof en strooi ze erover, met de honing.'] },
   { id: 'r13', name: 'Wortel met hummus', meal: 'Tussendoor', n: 1, ing: [['wortel', 150], ['hummus', 40, '2 eetlepels']], steps: ['Snijd de wortel in reepjes.', 'Dip ze in de hummus.'] }
 ].map(r => {
-  const t = [0, 1, 2, 3].map(i => r.ing.reduce((a, [f, g]) => a + FOOD[f][i] * g / 100, 0) / r.n);
-  return { ...r, kcal: Math.round(t[0]), p: t[1], c: t[2], f: t[3], ing: r.ing.map(([f, g, m]) => `${f}, ${g} ${/melk/.test(f) ? 'ml' : 'g'}${m ? ` (${m})` : ''}`) };
+  const t = [0, 1, 2, 3, 4, 5, 6, 7].map(i => r.ing.reduce((a, [f, g]) => a + FOOD[f][i] * g / 100, 0) / r.n);
+  return { ...r, kcal: Math.round(t[0]), p: t[1], c: t[2], f: t[3], v: t[4], sf: t[5], su: t[6], z: t[7], ing: r.ing.map(([f, g, m]) => `${f}, ${g} ${/melk/.test(f) ? 'ml' : 'g'}${m ? ` (${m})` : ''}`) };
 });
 if (typeof module !== 'undefined') module.exports = { RECIPES };

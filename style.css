@@ -18,7 +18,7 @@ header .row{margin-inline:-12px}h1{font-size:21px;text-align:center}#settings{ma
 .side{margin:0;text-align:center;font-size:15px}.side b{display:block;font-size:22px;font-weight:800}
 .ring{position:relative}.ring svg{display:block;width:100%}.ring circle{fill:none;stroke:var(--track);stroke-width:15}.ring #ring{stroke:var(--fill);stroke-linecap:round}
 .ring p{position:absolute;inset:0;margin:0;display:grid;place-content:center;text-align:center;font-size:15px}.ring b{font-size:44px;font-weight:800;line-height:1.05;letter-spacing:-.02em}
-#macros{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;font-size:15px;text-align:center}#macros b{font-size:14px}
+#macros{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;font-size:15px;text-align:center}#macros b{font-size:14px}
 .bar{height:8px;border-radius:9px;background:var(--track);margin:4px 0;overflow:hidden}.bar i{display:block;height:100%;border-radius:9px;background:var(--fill)}
 main{max-width:672px;margin:-36px auto 0;padding:0 16px 130px}
 .card{background:var(--card);border-radius:20px;padding:14px 16px;margin-bottom:12px}h3{font-size:19px;flex:1}h3 small{font-weight:500}
@@ -78,3 +78,5 @@ dialog{scroll-padding-bottom:170px}
 a{color:inherit}.brands{margin:0 0 12px}.brands button{background:var(--card);min-height:44px;font-size:15px}.more{height:48px;font-size:16px;box-shadow:none}.combo{margin-bottom:12px}.combo p{margin:4px 0}
 .week.kcal{position:relative}.week.kcal button{height:148px;grid-template-rows:96px auto auto}.week.kcal small{font-size:13px;color:var(--mute)}.week .goal{position:absolute;left:0;right:0;top:calc(96px*(1 - var(--at)));border-top:2px dashed var(--ink);pointer-events:none}
 .stats b,.stats small{display:block}.stats b{font-size:20px}.nav{min-width:44px;height:44px;padding:0;font-size:24px}.nav:disabled{opacity:.3}
+.more-nut{grid-column:1/-1;min-height:44px;border:0;padding:0;font-size:15px;text-decoration:underline;justify-self:center;margin-bottom:-10px}
+.label{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}.label th{text-align:left;font-weight:700}.label tr>*{padding:8px 0;border-bottom:1px solid var(--line)}.label thead>*>*{font-size:14px;color:var(--mute);vertical-align:bottom}.label tr>*+*{text-align:right;padding-left:10px;white-space:nowrap}.label thead th{white-space:normal!important}.label .sub th{font-weight:500;padding-left:14px}

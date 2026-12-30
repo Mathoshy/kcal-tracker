@@ -14,9 +14,10 @@ try {
   if (raw) { const d = JSON.parse(raw); if (validBackup(d)) data = d; else throw 0; }
 } catch { broken = true; }
 // Zonder eigen doel: 20% eiwit, 50% koolhydraten en 30% vet van de calorieën.
-const macroGoal = k => data.goals[k] ?? Math.round(data.goals.kcal * { p: .2 / 4, c: .5 / 4, f: .3 / 9 }[k]);
+// Vezels: Voedingscentrum, minstens 25 g voor vrouwen en 30 g voor mannen.
+const macroGoal = k => data.goals[k] ?? (k === 'v' ? data.profile?.sex === 'vrouw' ? 25 : 30 : null) ?? Math.round(data.goals.kcal * { p: .2 / 4, c: .5 / 4, f: .3 / 9 }[k]);
 let day = dayKey(new Date()), stopCam = null, tab = 'dagboek', onShut = null, back = null; // back: maaltijd waarvan het toevoegscherm open staat
-const CORE = ['code', 'src', 'name', 'brand', 'unit', 'per', 'serving', 'pack', 'label', 'kcal', 'p', 'c', 'f', 'v'];
+const CORE = ['code', 'src', 'name', 'brand', 'unit', 'per', 'serving', 'pack', 'label', 'kcal', 'p', 'c', 'f', 'v', 'sf', 'su', 'z'];
 const clean = p => Object.fromEntries(CORE.filter(k => p[k] !== undefined).map(k => [k, p[k]]));
 
 function save(redraw = true) {
@@ -86,6 +87,18 @@ const mealArt = i => svg('svg', { viewBox: '0 0 48 48', width: 46, height: 46, c
 const amountText = (p, a) => p.per === 1 ? `${fmt(a, 2)} ${a === 1 ? 'portie' : 'porties'}` : p.label && a === p.serving ? `${p.label} (${fmt(a, 1)} ${p.unit})` : `${fmt(a, 1)} ${p.unit}`;
 // K, E, V en vezels; de letter zegt welke het is, de kleur helpt alleen.
 const dots = x => h('span', { className: 'dots' }, ...[['c', 'K'], ['p', 'E'], ['f', 'V'], ['v', 'Vz']].filter(([k]) => k !== 'v' || typeof x[k] === 'number').map(([k, t]) => h('span', {}, h('i', { className: 'd-' + k }, t), `${fmt(x[k])}${typeof x[k] === 'number' ? ' g' : ''}`)));
+// Tabel zoals op een etiket. cols: [kop, uitkomst van label()].
+const ROWS = [['f', 'Vet', 1], ['sf', 'waarvan verzadigd', 1], ['uf', 'waarvan onverzadigd*', 1], ['c', 'Koolhydraten', 1], ['su', 'waarvan suikers', 1], ['v', 'Vezels', 1], ['p', 'Eiwit', 1], ['z', 'Zout', 2]];
+const labelTable = (...cols) => h('div', {}, h('table', { className: 'label' },
+  h('thead', {}, h('tr', {}, h('td', {}), ...cols.map(([t]) => h('th', { scope: 'col' }, t)))),
+  h('tbody', {}, h('tr', {}, h('th', { scope: 'row' }, 'Energie'), ...cols.map(([, x]) => h('td', {}, `${fmt(x.kcal.sum)} kcal`))), ...ROWS.map(([k, n, d]) => h('tr', { className: /^waarvan/.test(n) ? 'sub' : '' }, h('th', { scope: 'row' }, n), ...cols.map(([, x]) => h('td', {}, x[k].sum === null ? 'onbekend' : `${x[k].missing ? '≥ ' : ''}${fmt(x[k].sum, d)} g`)))))),
+  h('p', { className: 'note' }, '* Berekend als vet min verzadigd vet, dus bij benadering.'));
+function dayLabel() {
+  const list = data.log[day] || [], x = label(list), miss = ROWS.filter(([k]) => k !== 'uf' && x[k].missing), who = [...new Set(list.filter(e => label([e]).sf.missing || label([e]).su.missing || label([e]).v.missing || label([e]).z.missing).map(e => e.name))];
+  open(`Voedingswaarden ${dayName(day).toLowerCase()}`, ...(list.length ? [labelTable(['Totaal', x]),
+    miss.length ? h('p', { className: 'note' }, '≥ betekent minstens: van sommige producten is die waarde onbekend, en die is niet meegeteld.') : '',
+    who.length ? h('details', {}, h('summary', {}, `Producten met een onbekende waarde (${who.length})`), h('ul', {}, ...who.map(n => h('li', {}, n))), h('p', { className: 'note' }, 'Tik in je dagboek op het product en dan op Waarden aanpassen om de waarden van het etiket in te vullen.')) : ''] : [h('p', { className: 'empty' }, 'Je hebt op deze dag nog niets ingevuld.')]));
+}
 const entryRow = e => h('button', { type: 'button', className: 'item', onclick: () => amountForm(e.prod, e) }, h('span', {}, h('b', {}, e.name), h('small', {}, amountText(e.prod, e.amount)), dots(e)), h('span', { className: 'kc' }, fmt(e.kcal)));
 function draw() {
   for (const t of TABS) { $('p-' + t).hidden = t !== tab; $('t-' + t).setAttribute('aria-current', t === tab ? 'page' : 'false'); }
@@ -96,11 +109,11 @@ function draw() {
   $('eaten').textContent = fmt(t.kcal); $('goal').textContent = fmt(goal);
   $('ring').setAttribute('stroke-dasharray', `${Math.min(100, t.kcal / goal * 100)} 100`); $('ring').style.opacity = t.kcal ? 1 : 0;
   $('ringWrap').setAttribute('aria-label', `${fmt(t.kcal)} van ${fmt(goal)} kcal, ${fmt(Math.abs(left))} ${$('leftLabel').textContent}`);
-  $('macros').replaceChildren(...Object.entries(MAC).map(([k, n]) => {
+  $('macros').replaceChildren(...[['p', 'Eiwit'], ['c', 'Koolh.'], ['f', 'Vet'], ['v', 'Vezels']].map(([k, n]) => {
     const g = macroGoal(k), unk = list.some(e => e[k] === null || e[k] === undefined), i = h('i');
     i.style.width = Math.min(100, t[k] / g * 100) + '%';
     return h('div', {}, n, h('div', { className: 'bar' }, i), h('b', {}, `${unk ? '≥ ' : ''}${fmt(t[k])} / ${fmt(g)} g`));
-  }));
+  }), btn('Alle voedingswaarden', dayLabel, 'more-nut'));
   const today = dayKey(new Date()), end = day > addDays(today, -7) ? today : day;
   const days = [...Array(7)].map((_, i) => addDays(end, i - 6)), kc = days.map(d => total(data.log[d] || []).kcal), max = Math.max(goal, ...kc);
   $('week').className = 'week'; $('week').replaceChildren(...days.map((d, i) => {
@@ -136,8 +149,9 @@ function amountForm(prod, entry) {
   const amt = numField(meals ? 'Hoeveel porties?' : `Hoeveel ${prod.unit === 'ml' ? 'milliliter' : 'gram'}?`, 'amt', start), inp = amt.querySelector('input');
   const meal = h('select', { id: 'meal' }, ...MEALS.map(m => h('option', { value: m }, m))); meal.value = entry?.meal ?? pickMeal ?? mealByTime(data.log, new Date()) ?? mealNow();
   const res = h('div', { className: 'res', role: 'status' });
+  const table = h('div'), per = label([portion(prod, meals ? 1 : 100)]);
   const upd = () => {
-    const a = num(inp.value), x = portion(prod, a || 0);
+    const a = num(inp.value), x = portion(prod, a || 0); table.replaceChildren(labelTable(['Deze hoeveelheid', label([x])], [meals ? 'Per portie' : `Per 100 ${prod.unit}`, per]));
     res.replaceChildren(h('b', {}, fmt(x.kcal)), ' kcal', h('div', {}, Object.entries(MAC).map(([k, n]) => `${n} ${fmt(x[k], 1)}${x[k] === null ? '' : ' g'}`).concat(typeof x.v === 'number' ? `Vezels ${fmt(x.v, 1)} g` : []).join(' · ')));
   };
   inp.oninput = upd; upd();
@@ -158,7 +172,8 @@ function amountForm(prod, entry) {
     }, 'pri'), entry ? btn('Verwijderen', () => {
       const d = day, l = data.log[d], i = l.findIndex(x => x.id === entry.id); l.splice(i, 1); const to = back; save(); if (to) pick(to, 'toegevoegd'); else shut();
       toast('Verwijderd', 'Terugzetten', () => { (data.log[d] ||= []).splice(i, 0, entry); save(); });
-    }) : meals ? null : btn('Waarden aanpassen', () => productForm(prod))].filter(Boolean)),
+    }) : null, meals ? null : btn('Waarden aanpassen', () => productForm(prod, null, entry))].filter(Boolean)),
+    h('h3', { style: 'margin-top:20px' }, 'Voedingswaarden'), table,
     prod.src === 'basis' ? h('p', { className: 'note' }, 'Gemiddelde waarden uit USDA FoodData Central. Voor een merkproduct is de barcode nauwkeuriger.') : prod.src === 'off' ? h('p', { className: 'note' }, 'Gegevens: ', link(/^\d+$/.test(prod.code) ? `https://nl.openfoodfacts.org/product/${prod.code}` : 'https://nl.openfoodfacts.org', 'Open Food Facts'), ' (', link('https://opendatacommons.org/licenses/odbl/1-0/', 'ODbL'), '), ingevuld door vrijwilligers. Vergelijk bij twijfel met het etiket.') : null);
 }
 let scanDay = day, pickMeal = null;
@@ -176,18 +191,21 @@ function favBtn(prod, text, after) {
 }
 
 // ---------- eigen of aangevuld product ----------
-function productForm(p, message) {
+function productForm(p, message, entry) {
   const unit = h('select', { id: 'unit' }, h('option', { value: 'g' }, 'gram'), h('option', { value: 'ml' }, 'milliliter')); unit.value = p.unit || 'g';
   open(p.name || 'Product invullen', message ? h('p', { className: 'warn' }, message) : null, h('p', { className: 'note' }, 'Neem de waarden per 100 g of 100 ml over van het etiket. Je hoeft dit maar één keer te doen.'),
-    field('Naam', 'name', p.name), h('div', { className: 'g2' }, h('label', {}, 'Per 100', unit), numField('Kcal', 'kcal', p.kcal), numField('Eiwit (g)', 'pp', p.p), numField('Koolhydraten (g)', 'pc', p.c), numField('Vet (g)', 'pf', p.f), numField('Vezels (g)', 'pv', p.v), numField('Portie', 'serving', p.serving)),
+    field('Naam', 'name', p.name), h('div', { className: 'g2' }, h('label', {}, 'Per 100', unit), numField('Kcal', 'kcal', p.kcal), numField('Eiwit (g)', 'pp', p.p), numField('Vet (g)', 'pf', p.f), numField('Verzadigd vet (g)', 'ps', p.sf), numField('Koolhydraten (g)', 'pc', p.c), numField('Suikers (g)', 'pu', p.su), numField('Vezels (g)', 'pv', p.v), numField('Zout (g)', 'pz', p.z), numField('Portie', 'serving', p.serving)),
     h('div', { className: 'acts' }, btn('Verder', () => {
-      const v = id => $(id).value, bad = ['kcal', 'pp', 'pc', 'pf', 'pv', 'serving'].find(id => v(id).trim() && num(v(id)) === null);
+      const v = id => $(id).value, bad = ['kcal', 'pp', 'pc', 'pf', 'pv', 'ps', 'pu', 'pz', 'serving'].find(id => v(id).trim() && num(v(id)) === null);
       if (bad) { $(bad).focus(); return toast('Dit is geen geldig getal.'); }
       if (!v('name').trim()) { $('name').focus(); return toast('Vul een naam in.'); }
       const kcal = num(v('kcal'));
       if (kcal === null || kcal > 950) { $('kcal').focus(); return toast(kcal === null ? 'Vul de calorieën in.' : 'Meer dan 950 kcal per 100 kan niet. Staat er kJ?'); }
-      const prod = { ...p, code: p.code || 'eigen-' + uid(), src: 'eigen', name: v('name').trim(), unit: unit.value, kcal, p: num(v('pp')), c: num(v('pc')), f: num(v('pf')), v: num(v('pv')), serving: num(v('serving')) || null };
-      data.products[prod.code] = { ...data.products[prod.code], ...clean(prod), used: Date.now() }; save(); amountForm(prod);
+      for (const [a, b, m] of [['ps', 'pf', 'Verzadigd vet kan niet meer zijn dan het totale vet.'], ['pu', 'pc', 'Suikers kunnen niet meer zijn dan alle koolhydraten.']]) if (num(v(b)) !== null && num(v(a)) > num(v(b))) { $(a).focus(); return toast(m); }
+      const prod = { ...p, code: p.code || 'eigen-' + uid(), src: 'eigen', name: v('name').trim(), unit: unit.value, kcal, p: num(v('pp')), c: num(v('pc')), f: num(v('pf')), v: num(v('pv')), sf: num(v('ps')), su: num(v('pu')), z: num(v('pz')), serving: num(v('serving')) || null };
+      data.products[prod.code] = { ...data.products[prod.code], ...clean(prod), used: Date.now() };
+      if (entry) { const l = data.log[day] || [], i = l.findIndex(x => x.id === entry.id); if (i >= 0) entry = l[i] = makeEntry(clean(prod), entry.amount, entry.meal, entry); }
+      save(); amountForm(clean(prod), entry);
     }, 'pri')));
 }
 
@@ -259,14 +277,14 @@ async function scan() {
 
 // ---------- merkproducten ----------
 // Uittreksel uit Open Food Facts; wordt pas opgehaald als je producten gaat kiezen.
-const CATALOG = 'data/producten.txt?v=20261230', CATCACHE = 'lijst-20261230'; // zelfde naam als D in sw.js
+const CATALOG = 'data/producten.txt?v=20261230b', CATCACHE = 'lijst-20261230b'; // zelfde naam als D in sw.js
 let cat = null, catBusy = null, catErr = false, brand = null;
 async function getCat() {
   const c = await caches.open(CATCACHE).catch(() => null), old = await c?.match(CATALOG); if (old) return old.text();
   const r = await fetch(CATALOG); if (!r.ok) throw Error(r.status); c?.put(CATALOG, r.clone()).catch(() => {}); return r.text();
 }
 const loadCat = () => { catErr = false; return catBusy ||= getCat().then(t => { t = t.trimEnd(); cat = { rows: t.split('\n'), low: plain(t).split('\n') }; if (cat.rows.length !== cat.low.length) cat.low = cat.rows.map(plain); return cat; }).catch(e => { catBusy = null; catErr = true; throw e; }); };
-const catProd = row => { const [code, name, brand, u, kcal, p, c, f, v, s, k, zoek] = row.split('\t'); return { code, src: 'off', name, brand: brand || '', unit: u ? 'ml' : 'g', serving: num(s), pack: num(k), kcal: num(kcal), p: num(p), c: num(c), f: num(f), v: num(v), zoek: zoek || '' }; };
+const catProd = row => { const [code, name, brand, u, kcal, p, c, f, v, s, k, zoek, sf, su, z] = row.split('\t'); return { code, src: 'off', name, brand: brand || '', unit: u ? 'ml' : 'g', serving: num(s), pack: num(k), kcal: num(kcal), p: num(p), c: num(c), f: num(f), v: num(v), sf: num(sf), su: num(su), z: num(z), zoek: zoek || '' }; };
 function catSearch(query, onlyBrand) {
   const words = plain(query).split(/\s+/).filter(Boolean), out = [], seen = new Set(), b = onlyBrand && plain(onlyBrand);
   for (let i = 0; i < cat.low.length && out.length < 2000; i++) {
@@ -376,7 +394,7 @@ function activityForm() {
 
 // ---------- recepten ----------
 let recMeal = MEALS[0];
-const recProd = r => ({ code: 'recept-' + r.id, src: 'recept', name: r.name, unit: 'portie', per: 1, kcal: r.kcal, p: r.p, c: r.c, f: r.f });
+const recProd = r => ({ code: 'recept-' + r.id, src: 'recept', name: r.name, unit: 'portie', per: 1, kcal: r.kcal, p: r.p, c: r.c, f: r.f, v: r.v ?? null, sf: r.sf ?? null, su: r.su ?? null, z: r.z ?? null });
 function drawRecipes() {
   const own = data.recipes || [], l = [...own, ...RECIPES].filter(r => r.meal === recMeal);
   $('recipes').replaceChildren(h('div', { className: 'chips' }, ...MEALS.map(m => { const b = btn(m, () => { recMeal = m; draw(); }); b.setAttribute('aria-pressed', m === recMeal); return b; })),
@@ -385,7 +403,7 @@ function drawRecipes() {
 }
 function recipe(r) {
   const own = (data.recipes || []).includes(r);
-  open(r.name, h('p', { className: 'note' }, `Per portie ${fmt(r.kcal)} kcal, ${fmt(r.p)} g eiwit, ${fmt(r.c)} g koolhydraten, ${fmt(r.f)} g vet${own ? '' : ' (geschat)'}`), favBtn(recProd(r), true),
+  open(r.name, h('p', { className: 'note' }, `Per portie ${fmt(r.kcal)} kcal, ${fmt(r.p)} g eiwit, ${fmt(r.c)} g koolhydraten, ${fmt(r.f)} g vet${own ? '' : ' (geschat)'}`), favBtn(recProd(r), true), h('details', {}, h('summary', {}, 'Alle voedingswaarden'), labelTable(['Per portie', label([portion(recProd(r), 1)])])),
     h('h3', { style: 'margin-top:18px' }, `Ingrediënten voor ${r.n === 1 ? '1 portie' : r.n + ' porties'}`), h('ul', {}, ...r.ing.map(i => h('li', {}, i))),
     h('h3', {}, 'Bereiding'), h('ol', {}, ...r.steps.map(s => h('li', {}, s))),
     h('div', { className: 'acts' }, btn('Toevoegen aan dagboek', () => { scanDay = day; pickMeal = r.meal; amountForm(recProd(r)); }, 'pri'), ...(own ? [btn('Aanpassen', () => recipeForm(r))] : [])));
@@ -393,12 +411,12 @@ function recipe(r) {
 function recipeForm(r) {
   const area = (label, id, v) => h('label', {}, label, h('textarea', { id, rows: 5, value: (v || []).join('\n') }));
   const meal = h('select', { id: 'rm' }, ...MEALS.map(m => h('option', { value: m }, m))); meal.value = r.meal;
-  open(r.id ? 'Recept aanpassen' : 'Eigen recept', field('Naam', 'rn', r.name), h('div', { className: 'g2' }, h('label', {}, 'Soort', meal), numField('Aantal porties', 'rp', r.n ?? 1), numField('Kcal per portie', 'rk', r.kcal), numField('Eiwit per portie (g)', 're', r.p), numField('Koolhydraten (g)', 'rc', r.c), numField('Vet (g)', 'rf', r.f)),
+  open(r.id ? 'Recept aanpassen' : 'Eigen recept', field('Naam', 'rn', r.name), h('div', { className: 'g2' }, h('label', {}, 'Soort', meal), numField('Aantal porties', 'rp', r.n ?? 1), numField('Kcal per portie', 'rk', r.kcal), numField('Eiwit per portie (g)', 're', r.p), numField('Koolhydraten (g)', 'rc', r.c), numField('Vet (g)', 'rf', r.f), numField('Verzadigd vet (g)', 'rsf', r.sf), numField('Suikers (g)', 'rsu', r.su), numField('Vezels (g)', 'rv', r.v), numField('Zout (g)', 'rz', r.z)),
     area('Ingrediënten, elk op een eigen regel', 'ri', r.ing), area('Bereiding, elke stap op een eigen regel', 'rs', r.steps),
     h('div', { className: 'acts' }, btn('Opslaan', () => {
       const name = $('rn').value.trim(), kcal = num($('rk').value), lines = id => $(id).value.split('\n').map(x => x.trim()).filter(Boolean);
       if (!name) { $('rn').focus(); return toast('Vul een naam in.'); } if (kcal === null) { $('rk').focus(); return toast('Vul de calorieën per portie in.'); }
-      const x = { id: r.id || uid(), name, meal: meal.value, n: num($('rp').value) || 1, kcal, p: num($('re').value), c: num($('rc').value), f: num($('rf').value), ing: lines('ri'), steps: lines('rs') };
+      const x = { id: r.id || uid(), name, meal: meal.value, n: num($('rp').value) || 1, kcal, p: num($('re').value), c: num($('rc').value), f: num($('rf').value), v: num($('rv').value), sf: num($('rsf').value), su: num($('rsu').value), z: num($('rz').value), ing: lines('ri'), steps: lines('rs') };
       data.recipes = [x, ...(data.recipes || []).filter(o => o.id !== x.id)];
       const pr = recProd(x); if (data.products[pr.code]) data.products[pr.code] = { ...data.products[pr.code], ...pr };
       recMeal = x.meal; const to = back; save(); if (to) pick(to, 'eigen'); else shut();
@@ -634,12 +652,12 @@ async function restore(file) {
 $('settings').onclick = () => {
   const imp = h('input', { type: 'file', accept: '.json,application/json', id: 'imp' }); imp.onchange = () => imp.files[0] && restore(imp.files[0]);
   const g = data.goals;
-  open('Instellingen', h('div', { className: 'g2' }, numField('Dagdoel (kcal)', 'gk', g.kcal), numField('Eiwit (g)', 'gp', g.p), numField('Koolhydraten (g)', 'gc', g.c), numField('Vet (g)', 'gf', g.f), numField('Stappen per dag', 'gs', g.steps || 8000)),
+  open('Instellingen', h('div', { className: 'g2' }, numField('Dagdoel (kcal)', 'gk', g.kcal), numField('Eiwit (g)', 'gp', g.p), numField('Koolhydraten (g)', 'gc', g.c), numField('Vet (g)', 'gf', g.f), numField('Vezels (g)', 'gv', macroGoal('v')), numField('Stappen per dag', 'gs', g.steps || 8000)),
     h('label', { className: 'check' }, h('input', { type: 'checkbox', id: 'gb', checked: !!g.addBurn }), 'Tel verbrande kcal op bij mijn dagdoel'), data.profile ? h('p', { className: 'note' }, 'Komt je dagdoel uit de calculator? Laat dit dan uit, want je sport zit daar al in.') : '',
-    h('p', { className: 'note' }, 'Laat je eiwit, koolhydraten en vet leeg, dan rekent de app met 20%, 50% en 30% van je dagdoel.'),
+    h('p', { className: 'note' }, 'Laat je eiwit, koolhydraten en vet leeg, dan rekent de app met 20%, 50% en 30% van je dagdoel. Voor vezels is het advies van het Voedingscentrum minstens 25 g voor vrouwen en 30 g voor mannen.'),
     h('div', { className: 'acts' }, btn('Opslaan', () => {
       const kcal = num($('gk').value); if (!kcal) { $('gk').focus(); return toast('Vul een dagdoel in.'); }
-      data.goals = { kcal, p: num($('gp').value) || null, c: num($('gc').value) || null, f: num($('gf').value) || null, steps: parseSteps($('gs').value) || 8000, addBurn: $('gb').checked }; save(); shut();
+      data.goals = { kcal, p: num($('gp').value) || null, c: num($('gc').value) || null, f: num($('gf').value) || null, v: num($('gv').value) === macroGoal('v') && !g.v ? null : num($('gv').value) || null, steps: parseSteps($('gs').value) || 8000, addBurn: $('gb').checked }; save(); shut();
     }, 'pri')),
     h('h3', { style: 'margin-top:28px' }, 'Back-up'), h('p', { className: 'note' }, 'Alles staat alleen op dit apparaat, ook je foto\'s. Verwijder je de app of de browsergegevens, dan is het weg. Een back-up bevat alles, dus bewaar hem op een privéplek. Alleen de gescande barcode gaat naar Open Food Facts.'),
     h('p', { className: 'note' }, data.backupAt ? `Laatste back-up: ${dayName(dayKey(new Date(data.backupAt))).toLowerCase()}. De app herinnert je er elke twee weken aan.` : 'Je hebt nog geen back-up gemaakt.'), btn('Back-up bewaren', backup), h('label', {}, 'Back-up terugzetten', imp), h('h3', {}, 'Slimmer door gebruik'), h('p', { className: 'note' }, 'De app leert van je dagboek wat je bij welke maaltijd eet en hoeveel. Dat gebeurt alleen op dit apparaat.'), h('h3', {}, 'Bronnen'), h('p', { className: 'note' }, 'Merkproducten bevatten gegevens van ', link('https://nl.openfoodfacts.org', 'Open Food Facts'), ', beschikbaar onder de ', link('https://opendatacommons.org/licenses/odbl/1-0/', 'Open Database License'), '. Basisproducten komen uit ', link('https://fdc.nal.usda.gov', 'USDA FoodData Central'), '.'));
@@ -649,7 +667,24 @@ $('settings').onclick = () => {
 for (const t of TABS) $('t-' + t).onclick = () => { tab = t; draw(); scrollTo(0, 0); };
 let seen = dayKey(new Date());
 document.addEventListener('visibilitychange', () => { const n = dayKey(new Date()); if (!document.hidden && n !== seen) { if (day === seen && !$('dlg').open) day = n; seen = n; draw(); } });
+// ---------- oudere producten aanvullen ----------
+// Producten van voor deze versie missen verzadigd vet, suikers en zout. Die worden één keer opgezocht; wat dan onbekend blijft, krijgt null.
+async function fillOld() {
+  const all = () => [...Object.values(data.log).flat().map(e => e.prod), ...Object.values(data.products), ...(data.meals || []).flatMap(m => m.items.map(i => i.prod))];
+  const codes = new Set(all().filter(lacks).map(p => p.code)); if (!codes.size) return;
+  const src = new Map([...FOODS, ...RECIPES.map(recProd)].map(p => [p.code, p])); let c = null, n = 0;
+  if ([...codes].some(k => /^\d+$/.test(k))) try { c = await loadCat(); for (const r of c.rows) { const k = r.slice(0, r.indexOf('\t')); if (codes.has(k)) src.set(k, catProd(r)); } } catch {}
+  for (const k of codes) {
+    if (/^\d+$/.test(k) && !src.has(k)) { if (n++ >= 8) continue; if (n > 1) await new Promise(ok => setTimeout(ok, 5000)); try { const r = await lookup(k); src.set(k, r.product || null); } catch { continue; } }
+    const s = src.get(k) || null, fix = p => p && p.code === k && lacks(p) ? enrich(p, s) : p;
+    for (const l of Object.values(data.log)) for (const e of l) if (e.prod.code === k && lacks(e.prod)) { e.prod = fix(e.prod); const x = portion(e.prod, e.amount); for (const q of ['v', 'sf', 'su', 'z']) e[q] ??= x[q]; }
+    if (data.products[k]) data.products[k] = fix(data.products[k]);
+    for (const m of data.meals || []) for (const i of m.items) i.prod = fix(i.prod);
+  }
+  save(!$('dlg').open);
+}
 draw();
+if (!broken) setTimeout(() => fillOld().catch(() => {}), 1500);
 if (broken) toast('Je opgeslagen gegevens zijn onleesbaar. Zet een back-up terug via Instellingen.');
 navigator.storage?.persist?.().catch(() => {}); // vraag de browser om de gegevens niet zelf op te ruimen
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
