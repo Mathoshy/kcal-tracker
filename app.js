@@ -76,6 +76,8 @@ const dayName = k => {
   const [y, m, d] = k.split('-').map(Number);
   return new Date(y, m - 1, d).toLocaleDateString('nl-NL', { weekday: 'short', day: 'numeric', month: 'long' });
 };
+// In de datumbalk een korte maand, zodat elke datum past.
+const headDay = k => /^(Vandaag|Gisteren)$/.test(dayName(k)) ? dayName(k) : (([y, m, d]) => new Date(y, m - 1, d).toLocaleDateString('nl-NL', { weekday: 'short', day: 'numeric', month: 'short' }))(k.split('-').map(Number));
 // Eigen tekeningen per maaltijd: kom, boterham, bord en appel.
 const ART = [
   [['path', { d: 'M6 24h36a18 16 0 0 1-36 0z', fill: '#3f6650' }], ['ellipse', { cx: 24, cy: 24, rx: 18, ry: 6, fill: '#fff3d6' }], ['circle', { cx: 18, cy: 23, r: 3, fill: '#4f6fa8' }], ['circle', { cx: 25, cy: 25, r: 3, fill: '#c2456b' }], ['circle', { cx: 31, cy: 22.500, r: 3, fill: '#4f6fa8' }]],
@@ -104,7 +106,7 @@ function draw() {
   for (const t of TABS) { $('p-' + t).hidden = t !== tab; $('t-' + t).setAttribute('aria-current', t === tab ? 'page' : 'false'); }
   if (tab === 'recepten') return drawRecipes(); if (tab === 'training') return drawTraining(); if (tab === 'voortgang') return drawProgress();
   const list = data.log[day] || [], t = total(list), acts = data.activities?.[day] || [], burn = acts.reduce((a, x) => a + x.kcal, 0), goal = data.goals.kcal + (data.goals.addBurn ? burn : 0), left = Math.round(goal - t.kcal);
-  $('day').textContent = dayName(day); $('next').disabled = day >= dayKey(new Date()); $('next').style.opacity = $('next').disabled ? .25 : 1;
+  $('day').textContent = headDay(day); $('pickday').value = day; $('pickday').max = dayKey(new Date()); $('now').style.visibility = day === dayKey(new Date()) ? 'hidden' : 'visible'; $('next').disabled = day >= dayKey(new Date()); $('next').style.opacity = $('next').disabled ? .25 : 1;
   $('left').textContent = fmt(Math.abs(left)); $('leftLabel').textContent = left < 0 ? 'kcal te veel' : 'kcal over';
   $('eaten').textContent = fmt(t.kcal); $('goal').textContent = fmt(goal);
   $('ring').setAttribute('stroke-dasharray', `${Math.min(100, t.kcal / goal * 100)} 100`); $('ring').style.opacity = t.kcal ? 1 : 0;
@@ -132,6 +134,19 @@ function draw() {
 }
 $('prev').onclick = () => { day = addDays(day, -1); draw(); };
 $('next').onclick = () => { day = addDays(day, 1); draw(); };
+$('now').onclick = () => { day = dayKey(new Date()); draw(); };
+// Het datumveld ligt onzichtbaar over de datum, zo opent de eigen kiezer van de telefoon. Leegmaken betekent vandaag.
+$('pickday').onchange = e => { const v = e.target.value, t = dayKey(new Date()); if (v && !/^20\d\d-/.test(v)) return; day = !v || v > t ? t : v; draw(); e.target.blur(); };
+$('pickday').onclick = e => { try { e.target.showPicker?.(); } catch {} };
+// Vegen: naar rechts is een dag terug, naar links een dag vooruit. Vanaf de schermrand niet, dat is het teruggebaar van iOS.
+let sw = null;
+$('p-dagboek').addEventListener('touchstart', e => { const p = e.touches[0]; sw = e.touches.length === 1 && p.clientX > 24 && p.clientX < innerWidth - 24 ? [p.clientX, p.clientY, Date.now()] : null; }, { passive: true });
+$('p-dagboek').addEventListener('touchend', e => {
+  if (!sw) return; const p = e.changedTouches[0], dx = p.clientX - sw[0], dy = p.clientY - sw[1], quick = Date.now() - sw[2] < 700; sw = null;
+  if (!quick || Math.abs(dx) < 60 || Math.abs(dx) < 2 * Math.abs(dy)) return;
+  if (dx > 0) $('prev').click(); else if (!$('next').disabled) $('next').click();
+}, { passive: true });
+$('p-dagboek').addEventListener('touchcancel', () => { sw = null; });
 
 // ---------- portie ----------
 const mealNow = () => { const u = new Date().getHours(); return u >= 5 && u < 11 ? MEALS[0] : u >= 11 && u < 15 ? MEALS[1] : u >= 17 && u < 21 ? MEALS[2] : MEALS[3]; };
