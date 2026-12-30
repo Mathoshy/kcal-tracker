@@ -516,7 +516,7 @@ function calcForm() {
       }, 'pri wide'),
       h('p', { className: 'note' }, `Dit vervangt je huidige doelen.${data.goals.addBurn ? ' Verbrande kcal optellen gaat uit, want je sport zit al in deze berekening.' : ' Je sport zit al in deze berekening, dus verbrande kcal worden niet nog eens opgeteld.'} Een nieuw gewicht komt ook in je gewichtsverloop.`));
   };
-  form.oninput = form.onchange = calc;
+  form.oninput = calc; // geen onchange: die ververst de knop precies terwijl je erop tikt
   open('Kcal-calculator', form, out, h('details', {}, h('summary', {}, 'Hoe wordt dit berekend?'), h('ol', {}, ...[
     'Je verbruik in rust: 10 × gewicht + 6,25 × lengte − 5 × leeftijd, en dan + 5 voor een man of − 161 voor een vrouw. Dit is de formule van Mifflin-St Jeor. Die kent alleen man en vrouw.',
     'Dat getal gaat maal een factor voor beweging, van 1,2 (weinig) tot 1,9 (zwaar werk of topsport).',
